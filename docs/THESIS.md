@@ -82,8 +82,8 @@ LLM cost: your bill is set by the fraction you can't offload to a tool.
 
 Ethos: a **cheap lunch, not a free one.** Perfect isn't the goal; scrappy, organic, evolving is —
 reuse robust modules, accept the residual leak, let crystallize/demote accrete which decompositions
-hold. (See `PRIOR_ART.md` for why per-recurring-chore stateful tiering is an unoccupied niche vs
-per-request routers.)
+hold. (See `PRIOR_ART.md` for how per-recurring-chore stateful tiering differs from per-request routers,
+and for the 2026 trace compilers that now cover much of it.)
 
 ## Crystallize your own remembering — the reflexive application (2026-06-07)
 
@@ -348,7 +348,7 @@ already published — the deterministic-default inversion (**Blueprint First, Mo
 2508.02721), crystallizing a chore to a cheaper tier (**Agentic Plan Caching**, 2506.14852),
 the accretion loop (**Agent Workflow Memory**, 2409.07429; and **compound engineering**, Every 2025),
 drift-gating (**SSGM**, 2603.11768). **Claiming first-to-invert would be false.** The defensible
-leapfrog is the *union none of them ships*: inversion + per-recurring-chore crystallization +
+leapfrog, as of May 2026, was the *union none of them ships*: inversion + per-recurring-chore crystallization +
 **demotion up a tier on drift** (Plan Caching has none; SSGM reconciles rather than demotes) + a
 **cheap deterministic verifier** gate + **deterministic tools as the default substrate** — packaged
 as one practitioner harness, personal-first.

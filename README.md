@@ -4,6 +4,12 @@
 > working-notes shorthand, and flags that will change. Read the `--verbose` output and the `docs/`
 > findings before trusting any number. Breakage expected; feedback welcome.
 
+**Where it stands (December 2026).** crystal has found and shipped one rule, `guard`. Five 2026 papers
+now publish the core idea of compiling recurring agent runs into mostly deterministic programs; see
+[`docs/PRIOR_ART.md`](docs/PRIOR_ART.md#trace-compilers-added-2026-12-12). The next test is whether a cheap
+model behind a verifier can replace the frontier on a chore that isn't code, starting with diagnosing
+failed shell commands. If it can't, the scope narrows to work that a compiler or test suite can check.
+
 **What it does.** crystal watches your Claude Code transcripts, finds recurring mechanical work, and
 migrates it off the expensive frontier model onto cheaper, more deterministic, more local tiers — but
 only behind a **verifier** that **demotes** the cheap tier the moment it stops reproducing the frontier's
