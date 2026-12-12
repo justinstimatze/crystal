@@ -93,7 +93,7 @@ not confirm. Directly relevant because "which model per task" is crystal's neigh
 | Aider | architect/editor split + a separate `--weak-model` for commit msgs & summaries | ✅ aider.chat docs |
 | pi (pi.dev, Earendil) / pi-mono (M. Zechner) / Cline / Roo / Continue | **manual** model switch (`/model`); Continue assigns models to roles | ✅ pi.dev MIT (earendil-works/pi); 🔶 others |
 
-Takeaway: the field does **predict-then-route** (per-prompt classifier, no verification — Copilot/Cursor Auto, RouteLLM/Hybrid-LLM) or **manual/role** assignment. **Per-recurring-chore, stateful, evolving tier assignment with demotion hysteresis is unoccupied** — that's crystal's niche, not the routing mechanism itself.
+Takeaway: the field does **predict-then-route** (per-prompt classifier, no verification — Copilot/Cursor Auto, RouteLLM/Hybrid-LLM) or **manual/role** assignment. **Per-recurring-chore, stateful, evolving tier assignment with demotion hysteresis was unoccupied among these routers** as of May 2026. Trace compilers have since covered much of the per-chore part; see "Trace compilers" below.
 
 **OSS routers (permissive — borrow ideas, not Python deps into Go):**
 
@@ -169,8 +169,8 @@ Cascade-vs-route taxonomy: survey arXiv 2603.04445.
 ### The defensible seam (all three passes independently landed here)
 
 Every surveyed router/cascade routes on **predicted difficulty or load** and then **trusts the cheap
-output**. None pairs zoo-routing with an **output-correctness gate that demotes-on-drift**. crystal's
-unclaimed cell is the *composition*: (1) **per-recurring-chore identity** as the routing key (not a
+output**. None pairs zoo-routing with an **output-correctness gate that demotes-on-drift**. The cell
+that looked unclaimed in May 2026 is the *composition* (since narrowed, see "Trace compilers" below): (1) **per-recurring-chore identity** as the routing key (not a
 per-query difficulty guess), (2) a **deterministic verifier** (not a learned/LLM judge — which is
 what makes "verify ≪ generate" actually hold at task level, the property spec-decoding gets free at
 token level but cloud cascades do not), (3) **all-local tiers**, (4) **crystallize + demote-on-drift**.
@@ -266,7 +266,7 @@ first** to any single mechanism — the defensible claim is the *integration + f
   "demote on drift + verifier gate," though it *reconciles/rolls back* rather than *demotes a tier*.
 
 **Honest leapfrog:** the individual pieces are claimed (inversion, cheap-tier caching, accretion,
-drift-gating). What's unoccupied is (1) **the union in one practitioner harness**; (2) **demote a
+drift-gating). What looked unoccupied in May 2026 was (1) **the union in one practitioner harness**; (2) **demote a
 chore back UP a tier on drift** (Plan Caching has none; SSGM reconciles, doesn't demote); (3)
 **deterministic tools as the *default* substrate**, not just a callable tool (closest is Blueprint
 First). Claiming first-to-invert would be false and easily refuted — cite Blueprint First + Plan
@@ -319,6 +319,24 @@ a **recurrence-in-the-wild trigger**, and a **verifier-gate + demote-on-drift** 
 trims; none of the cluster demotes on *live* drift). None combine introspection-driven recognition +
 multi-axis gravity + deterministic externalization + recurrence trigger + gated/demotable maintenance —
 that intersection is the seam (this doc's standing line: *novelty = integration, not invention*).
+
+## Trace compilers (added 2026-12-12)
+
+Five 2026 papers publish crystal's core idea: turn an agent's successful runs on a recurring task into
+a mostly deterministic program. Read from abstracts only.
+
+- **LOOP Skill Engine** ([2605.14237](https://arxiv.org/abs/2605.14237), May 2026) — records one run, extracts a branch-free template and replays it without the model. Reports 93.3% to 99.98% fewer tokens on periodic tasks.
+- **PreAct** ([2606.17929](https://arxiv.org/abs/2606.17929), Jun 2026) — compiles a successful computer-use run into a state machine, checks the screen at each step, and hands back to the agent on a mismatch. A program is stored only after an independent evaluator confirms a clean re-run.
+- **TraceCompiler** ([2608.02680](https://arxiv.org/abs/2608.02680), Aug 2026) — mines clusters of noisy traces, and refuses to compile when an irreversible side effect is under-determined.
+- **FlashScript** ([2610.33876](https://arxiv.org/abs/2610.33876), Oct 2026) — turns one successful run into a program whose remaining judgment calls are explicit model calls.
+- **Compiling Agent Traces into Typed Workflows** ([2611.36322](https://arxiv.org/abs/2611.36322), Nov 2026) — EXECUTE / DECIDE / GENERATE nodes. Reports 98x lower cost per run, repaid after 31 to 50 runs.
+
+**What this takes away:** compiling a recurring chore into code, gating what gets stored, and falling back
+to the agent when a replay goes wrong are all published. crystal should not claim them.
+
+**What may still be open:** finding the recurring chores in one person's everyday sessions instead of
+being handed a task, and demoting a stored rule over time as its output drifts. Neither has been shown
+at scale here: crystal has found and shipped one rule.
 
 ## Dynamic workflows (Anthropic, June 2026) — a shipped echo of citations already logged, not new ground (added 2026-07-01)
 
