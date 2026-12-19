@@ -27,7 +27,7 @@ type EpisodesCmd struct {
 	BySession bool      `name:"by-session" help:"With --split: an episode counts as after only if its whole session started after the split (for changes that load at session start)."`
 	Top       int       `help:"Rows to print." default:"20"`
 	MinN      int       `help:"A label needs at least this many episodes to be ranked." default:"5"`
-	Project   string    `help:"Only transcripts whose project dir contains this token."`
+	Project   []string  `help:"Only transcripts whose project dir contains one of these tokens. Repeatable; use it to pick the sessions that actually loaded a change."`
 	Behave    int       `help:"Relabel free-text episodes by their K most distinctive behaviour tokens (tools, MCP servers, CLI verbs, file kinds), so undeclared recurrence ranks too. 0 = off." default:"0"`
 	MaxDF     float64   `help:"With --behave: ignore behaviour tokens present in more than this fraction of episodes." default:"0.3"`
 }
@@ -48,7 +48,7 @@ func (c *EpisodesCmd) Run() error {
 				}
 				return nil
 			}
-			if !strings.HasSuffix(p, ".jsonl") || (c.Project != "" && !strings.Contains(filepath.Dir(p), c.Project)) {
+			if !strings.HasSuffix(p, ".jsonl") || !matchesAny(filepath.Dir(p), c.Project) {
 				return nil
 			}
 			if fi, err := d.Info(); err != nil || fi.ModTime().Before(cut) {
@@ -206,4 +206,17 @@ func printEpisodeRows(rows []episodeRow) {
 			fmt.Printf("    %s\n", strings.Join(r.Top, " · "))
 		}
 	}
+}
+
+// matchesAny reports whether dir contains any token; an empty list matches everything.
+func matchesAny(dir string, tokens []string) bool {
+	if len(tokens) == 0 {
+		return true
+	}
+	for _, t := range tokens {
+		if strings.Contains(dir, t) {
+			return true
+		}
+	}
+	return false
 }
