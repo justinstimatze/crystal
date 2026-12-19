@@ -45,3 +45,6 @@ RESUME.md
 
 # dogfood harness throwaway build tree
 .dogfood-scratch/
+
+# private notes naming non-public projects — never commit
+/local/
