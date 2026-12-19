@@ -30,6 +30,9 @@ it's been introduced, and fine internally.
 | gate / verifier | **the check** (does the cheap output match the answer key?) | producer-verifier asymmetry |
 | drift | (keep — widely understood) **the pattern changed, the rule fell behind** | — |
 | confirm tier / cascade | **tie-breaker** (ask a stronger model only on the unsure cases) | — |
+| step | **one move by the model: what it could see after one tool call → the tool call it made next** | state → action pair (imitation learning) |
+| shiftable ceiling | **the share of moves where everything the model typed was already on screen**: an upper bound on what a cheaper handler could take, not a measured result | — |
+| judgment residual | **the moves where the model supplied text found nowhere in what it could see**: the part a cheaper handler can't copy | irreducible core |
 
 ## Canonical words for the drift `calque` found
 
