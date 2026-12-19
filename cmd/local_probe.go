@@ -30,7 +30,7 @@ type LocalProbeCmd struct {
 	CacheDir       string   `help:"Disk cache dir (shared with the cloud cache; local keys are namespaced)." default:".crystal-cache"`
 	Model          string   `help:"Local ollama model (the cheap tier under test)." default:"qwen2:1.5b"`
 	Model2         string   `help:"Second model. When set, run the TWO-MODEL AGREEMENT oracle: agree→trust, disagree→abstain/escalate. Reports abstention COVERAGE, not just accuracy-on-agree."`
-	Model2Provider string   `help:"Where Model2 runs: 'local' (ollama, same family as Model1) or 'oaichat' (cloud-OPEN, e.g. a CROSS-family apertus-70b — the independence pressure test)." default:"local" enum:"local,oaichat"`
+	Model2Provider string   `help:"Where Model2 runs: 'local' (ollama, same family as Model1) or 'gateway' (cloud-OPEN, e.g. a CROSS-family apertus-70b — the independence pressure test)." default:"local" enum:"local,gateway"`
 	N              int      `help:"Cap the covered sample (0 = all covered; local CPU inference is the bottleneck)." default:"0"`
 	Offline        bool     `help:"Serve local results ONLY from the disk cache (no GPU box needed); a cache miss is a loud error. Re-validates a prior measured run."`
 	Verbose        bool     `help:"Per-command reference / Haiku / local categories and the local latency."`
@@ -52,18 +52,18 @@ func (c *LocalProbeCmd) Run() error {
 	} else if err := lc.Reachable(ctx); err != nil {
 		return usageError{err}
 	}
-	// Cross-family agreement: Model2 can run on the open-model gateway (a different
+	// Cross-family agreement: Model2 can run on an open-model gateway (a different
 	// model family from the local Model1) — the independence pressure test, since
 	// agreement only means something if the two models fail INDEPENDENTLY.
 	var pc *oaichat.Client
-	if c.Model2 != "" && c.Model2Provider == "oaichat" {
+	if c.Model2 != "" && c.Model2Provider == "gateway" {
 		pc, err = oaichat.New(c.CacheDir)
 		if err != nil {
 			return usageError{err}
 		}
 		if !c.Offline {
 			if err := pc.Reachable(ctx); err != nil {
-				return usageError{fmt.Errorf("model2-provider=oaichat but the gateway is unreachable: %w", err)}
+				return usageError{fmt.Errorf("model2-provider=gateway but the gateway is unreachable: %w", err)}
 			}
 		}
 	}
@@ -92,7 +92,7 @@ func (c *LocalProbeCmd) Run() error {
 
 	if c.Model2 != "" {
 		m2where := local.Host()
-		if c.Model2Provider == "oaichat" {
+		if c.Model2Provider == "gateway" {
 			m2where = oaichat.BaseURL() + " (cross-family)"
 		}
 		fmt.Printf("local-probe: %d reference-covered commands%s (%s); cloud=%s local=%s + %s [%s] (agreement) @ %s\n\n",
@@ -132,7 +132,7 @@ func (c *LocalProbeCmd) Run() error {
 		rows = append(rows, probeRow{ref: l.ref, m1: lCat})
 	}
 	// Pass 2: the second model (agreement oracle), same order, fill rows. Model2 may
-	// run locally (same family) or on gateway (cross-family) — the independence test.
+	// run locally (same family) or on the gateway (cross-family) — the independence test.
 	if c.Model2 != "" {
 		for i, l := range labeled {
 			m2Cat, _, err := classifyModel2(ctx, lc, pc, c.Model2, c.Model2Provider, l.cmd)
@@ -284,12 +284,12 @@ func localClassify(ctx context.Context, lc *local.Client, model, cmd string) (st
 }
 
 // classifyModel2 routes the agreement oracle's second model to its provider —
-// local ollama (same family as model1) or the open-model gateway (cross-family).
+// local ollama (same family as model1) or an open-model gateway (cross-family).
 // Identical system prompt either way (classifySys), so agreement is apples-to-apples.
 func classifyModel2(ctx context.Context, lc *local.Client, pc *oaichat.Client, model, provider, cmd string) (string, int64, error) {
-	if provider == "oaichat" {
+	if provider == "gateway" {
 		if pc == nil {
-			return "", 0, fmt.Errorf("classifyModel2: nil oaichat client")
+			return "", 0, fmt.Errorf("classifyModel2: nil gateway client")
 		}
 		r, err := pc.Classify(ctx, model, classifySys(triageCategories), cmd, 16)
 		if err != nil {

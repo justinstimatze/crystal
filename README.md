@@ -100,9 +100,7 @@ The frontier model is the bottleneck on axes that *don't* go away as token price
 
 The win is explicitly **not** token cost — frontier prices are collapsing, so "save tokens" is the wrong
 frame. *Openness* here means license + reproducibility — an *access* property, not governance; this is an
-unaffiliated personal project and takes no position on the broader "open-model gateway" program. (The open-weight
-vs open-source distinction above follows [open-model gateway](https://example.org)'s framing, cited
-for that one distinction only.)
+unaffiliated personal project.
 
 ## Try it (30 seconds, no API key)
 

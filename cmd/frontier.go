@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/justinstimatze/crystal/internal/llm"
-	oai "github.com/justinstimatze/crystal/internal/oaichat" // leakguard:allow existing package, OpenAI-compatible client used for the Modal cell
+	"github.com/justinstimatze/crystal/internal/oaichat"
 )
 
 // FrontierCmd measures one DECIDE node across every candidate execution cell
@@ -258,7 +258,7 @@ func (c *FrontierCmd) buildCells() ([]frontierCell, error) {
 		url, key := os.Getenv("MODAL_VLLM_URL"), os.Getenv("MODAL_VLLM_KEY")
 		cell := frontierCell{Name: "modal", Executor: "LLM open (vLLM)", Placement: "Modal (you operate)", Leaves: "owned-cloud"}
 		if url != "" && key != "" {
-			mc, err := oai.NewAt(c.CacheDir, url, key)
+			mc, err := oaichat.NewAt(c.CacheDir, url, key)
 			if err != nil {
 				return nil, err
 			}

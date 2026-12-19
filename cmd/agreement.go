@@ -28,7 +28,7 @@ func classifySys(cats []string) string {
 
 // classifier labels one command over a category set, returning the parsed
 // category and the real call latency. It abstracts a model's EXECUTOR and
-// PLACEMENT (local ollama, cloud-open gateway, cloud-closed Anthropic) behind a
+// PLACEMENT (local ollama, a cloud-open gateway, cloud-closed Anthropic) behind a
 // single signature, so the agreement oracle can pair ANY two — e.g. a local 8B
 // with a cloud-OPEN ~30-70B that has no VRAM-spill stall (the menu, not a ladder).
 type classifier struct {
@@ -43,12 +43,12 @@ func localClassifier(lc *local.Client, model string) classifier {
 	}}
 }
 
-// oaichatClassifier wraps a open-model gateway (cloud-open) model as a classifier
+// gatewayClassifier wraps a cloud-open gateway model as a classifier
 // — the spill-free big-model option for the agreement pair.
-func oaichatClassifier(pc *oaichat.Client, model string) classifier {
+func gatewayClassifier(pc *oaichat.Client, model string) classifier {
 	return classifier{name: model, fn: func(ctx context.Context, cats []string, cmd string) (string, int64, error) {
 		if pc == nil {
-			return "", 0, fmt.Errorf("oaichatClassifier: nil client (oracle big-provider=oaichat needs setup it didn't get)")
+			return "", 0, fmt.Errorf("gatewayClassifier: nil client (oracle big-provider=gateway needs setup it didn't get)")
 		}
 		r, err := pc.Classify(ctx, model, classifySys(cats), cmd, 16)
 		if err != nil {

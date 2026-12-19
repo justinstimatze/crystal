@@ -7,16 +7,16 @@ import (
 	"github.com/justinstimatze/crystal/internal/oaichat"
 )
 
-// gatewayProbeCmd makes one cheap chat completion against the open-model gateway
+// GatewayProbeCmd makes one cheap chat completion against the open-model gateway
 // to confirm the new open-model tier's plumbing works (key loads from .env,
 // gateway reachable, OpenAI-compatible response decodes, disk cache writes).
 // Defaults to apertus-8b — the cloud analog of the local qwen3:8b cheap tier.
-type gatewayProbeCmd struct {
+type GatewayProbeCmd struct {
 	Model    string `help:"Gateway model to probe." default:"swiss-ai/apertus-8b-instruct"`
 	CacheDir string `help:"Disk cache dir (shared with the other tiers)." default:".crystal-cache"`
 }
 
-func (c *gatewayProbeCmd) Run() error {
+func (c *GatewayProbeCmd) Run() error {
 	client, err := oaichat.New(c.CacheDir)
 	if err != nil {
 		return usageError{err}

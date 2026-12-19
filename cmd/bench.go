@@ -84,7 +84,7 @@ type TierRow struct {
 	Placement  string `json:"placement"`
 	Openness   string `json:"openness"`
 	Measured   string `json:"measured"`    // what's measured here, or what to run
-	ReproClass string `json:"repro_class"` // OFFLINE | anthropic-key | oaichat-key | local-gpu
+	ReproClass string `json:"repro_class"` // OFFLINE | anthropic-key | gateway-key | local-gpu
 	Available  string `json:"available"`   // live readiness for this environment
 }
 
@@ -210,7 +210,7 @@ func gateReport(recs []record.Record) GateReport {
 
 func tierRows() []TierRow {
 	anthropic := keyState("ANTHROPIC_API_KEY")
-	oaichat := keyState("GATEWAY_API_KEY")
+	gateway := keyState("GATEWAY_API_KEY")
 	return []TierRow{
 		{
 			Tier: "code (deterministic)", Placement: "local", Openness: "—",
@@ -235,7 +235,7 @@ func tierRows() []TierRow {
 		{
 			Tier: "open model, hosted (OLMo · Apertus)", Placement: "public gateway", Openness: "open-source",
 			Measured:   "`crystal gateway-probe` — cloud-cheap open-model rung, no GPU",
-			ReproClass: "oaichat-key", Available: oaichat,
+			ReproClass: "gateway-key", Available: gateway,
 		},
 		{
 			Tier: "local model (qwen 8B+35B agreement)", Placement: "your machine", Openness: "open-weight",

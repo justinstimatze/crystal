@@ -1,5 +1,5 @@
-// Package oaichat is a thin, disk-cached client for the open-model gateway
-// (https://gateway.example/v1) — an OpenAI-compatible endpoint serving open and
+// Package oaichat is a thin, disk-cached client for any OpenAI-compatible
+// chat-completions endpoint: a hosted open-model gateway serving open and
 // sovereign models (Apertus, Olmo, SEA-LION, EuroLLM, …).
 //
 // It is a new rung on the crystal cost gradient:
@@ -52,9 +52,6 @@ const (
 	ModelEuroLLM22B = "utter-project/EuroLLM-22B-Instruct-2512"
 )
 
-// DefaultBaseURL is the OpenAI-compatible gateway base. Override with GATEWAY_BASE_URL.
-const DefaultBaseURL = "https://gateway.example/v1"
-
 // userAgent identifies the client. The gateway documents User-Agent as a
 // REQUIRED header (Go sends a default, but we set it explicitly to be safe).
 const userAgent = "crystal/dev (+https://github.com/justinstimatze/crystal)"
@@ -83,13 +80,13 @@ func BaseURL() string {
 	if u := os.Getenv("GATEWAY_BASE_URL"); u != "" {
 		return strings.TrimRight(u, "/")
 	}
-	return DefaultBaseURL
+	return ""
 }
 
-// New loads .env (best-effort) and constructs a client against the open-model gateway
-// Gateway (GATEWAY_BASE_URL / GATEWAY_API_KEY). Errors if no key is available
+// New loads .env (best-effort) and constructs a client against the gateway
+// named by GATEWAY_BASE_URL, authenticated with GATEWAY_API_KEY. Errors if no key is available
 // after loading. The cacheDir is shared with the other tiers; keys are
-// namespaced ("oaichat-") so there is no collision.
+// namespaced ("gateway-") so there is no collision.
 func New(cacheDir string) (*Client, error) {
 	_ = loadDotEnv(".env")
 	key := os.Getenv("GATEWAY_API_KEY")
@@ -100,7 +97,7 @@ func New(cacheDir string) (*Client, error) {
 }
 
 // NewAt constructs a client against an ARBITRARY OpenAI-compatible open-model
-// endpoint — the open-model gateway, or a self-hosted vLLM server (e.g. the
+// endpoint — a hosted open-model gateway, or a self-hosted vLLM server (e.g. the
 // Modal-hosted open ~32B that fills crystal's local-open rung). Same cache,
 // retry, and latency discipline; the endpoint is just a different base URL and
 // bearer key. baseURL should include the /v1 suffix.
@@ -194,10 +191,9 @@ func (c *Client) Classify(ctx context.Context, model, system, prompt string, max
 	msgs = append(msgs, chatMessage{Role: "user", Content: prompt})
 	body, _ := json.Marshal(chatRequest{Model: model, Messages: msgs, Temperature: 0, MaxTokens: maxTokens})
 
-	// Retry transient conditions with generous backoff. gateway's shared-Team
-	// spend-budget throttle returns a 400 "Budget has been exceeded" that is
-	// actually TRANSIENT (a windowed budget that refills — issue #46: "best effort
-	// service … try again in a few minutes"), so we treat it like a 529/overload
+	// Retry transient conditions with generous backoff. A LiteLLM-style
+	// shared spend-budget throttle returns a 400 "Budget has been exceeded" that is
+	// actually TRANSIENT (a windowed budget that refills), so we treat it like a 529/overload
 	// rather than a hard error. Also retries 429 and 5xx. A genuine 400 (bad model),
 	// 401 (auth), or empty-choices is NOT retried.
 	var lastErr error
@@ -265,7 +261,7 @@ func (c *Client) attempt(ctx context.Context, key, model string, body []byte) (r
 	return r, false, nil
 }
 
-// isBudgetThrottle reports whether a non-2xx response is gateway's transient
+// isBudgetThrottle reports whether a non-2xx response is a gateway's transient
 // shared-budget throttle (a 400 whose body names the budget) rather than a real
 // bad request — so it is retried with backoff like an overload.
 func isBudgetThrottle(status int, body []byte) bool {
@@ -318,7 +314,7 @@ func hashKey(model, system, prompt string, maxTokens int64) string {
 		MT int64  `json:"mt"`
 	}{model, system, prompt, maxTokens})
 	sum := sha256.Sum256(b)
-	return "oaichat-" + hex.EncodeToString(sum[:]) // namespaced so it never collides with other tiers' cache keys
+	return "gateway-" + hex.EncodeToString(sum[:]) // namespaced so it never collides with other tiers' cache keys
 }
 
 func (c *Client) readCache(key string) (Result, bool) {

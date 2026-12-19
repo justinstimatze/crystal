@@ -191,7 +191,7 @@ the altitude to test next, not a claim of priority.
 > (relocatability, not privacy). And it is **not a ladder you descend**: a loop is *composed* from
 > the menu under a **gravitational pull left** (prefer the leftmost cell that still covers + clears
 > the privacy constraint), with demote-on-drift as the *"while it still works"* clamp. Adding a tier
-> (e.g. the gateway cloud-open models) **widens the menu**, it doesn't insert a rung. Privacy is
+> (e.g. cloud-open models on a hosted gateway) **widens the menu**, it doesn't insert a rung. Privacy is
 > governed by **operator/jurisdiction**, not open/closed (the DeepSeek-hosted case proves they're
 > independent). Read the single-axis gradient below as the executor column of that fuller menu.
 

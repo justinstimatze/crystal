@@ -6,7 +6,7 @@ import (
 )
 
 // TestHashKeyNamespacedAndStable pins two invariants the shared disk cache relies
-// on: keys are prefixed "oaichat-" (so they never collide with the llm/local
+// on: keys are prefixed "gateway-" (so they never collide with the llm/local
 // tiers writing into the SAME cacheDir) and identical inputs hash identically.
 func TestHashKeyNamespacedAndStable(t *testing.T) {
 	a := hashKey("m", "sys", "prompt", 16)
@@ -14,7 +14,7 @@ func TestHashKeyNamespacedAndStable(t *testing.T) {
 	if a != b {
 		t.Fatalf("hashKey not stable: %q != %q", a, b)
 	}
-	if a[:len("oaichat-")] != "oaichat-" {
+	if a[:len("gateway-")] != "gateway-" {
 		t.Errorf("hashKey not namespaced: %q", a)
 	}
 	if hashKey("m2", "sys", "prompt", 16) == a {
@@ -22,8 +22,8 @@ func TestHashKeyNamespacedAndStable(t *testing.T) {
 	}
 }
 
-// TestIsBudgetThrottle pins the one retryable 400: gateway's transient shared
-// spend-budget throttle (issue #46) is retried like an overload; a real 400 is not.
+// TestIsBudgetThrottle pins the one retryable 400: a gateway's transient shared
+// spend-budget throttle is retried like an overload; a real 400 is not.
 func TestIsBudgetThrottle(t *testing.T) {
 	budget := []byte(`{"error":{"message":"litellm.BadRequestError - Budget has been exceeded! Team=x Max budget: 1.0"}}`)
 	if !isBudgetThrottle(400, budget) {

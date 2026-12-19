@@ -10,7 +10,7 @@ import (
 
 func sample() Record {
 	return Record{
-		Run: "hook-loop", Oracle: "local", BigProvider: "oaichat",
+		Run: "hook-loop", Oracle: "local", BigProvider: "gateway",
 		Pair: "qwen3:8b + apertus-70b",
 		Edges: []Edge{
 			{Source: "stream", Target: "served-det", Value: 12, Kind: "shift-left"},

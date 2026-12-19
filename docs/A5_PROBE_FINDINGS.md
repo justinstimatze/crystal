@@ -6,8 +6,8 @@ The agreement oracle's premise is **triangulation of independent methods** — a
 trust signal only if the two models fail INDEPENDENTLY. But the validated pair (`qwen3:8b` +
 `qwen3.6:35b`) is **same-family** (both Qwen), so the 0.85–0.87 on-agree could be inflated by
 *correlated* errors (both wrong the same way → falsely agree). Tested it by varying family.
-`local-probe --model-2-provider oaichat` was built for this, but the run was routed to LOCAL
-non-Qwen models (gateway's $1 shared-Team spend-budget throttle, issue a gateway issue;
+`local-probe --model-2-provider gateway` was built for this, but the run was routed to LOCAL
+non-Qwen models (the hosted gateway's shared spend-budget throttle kept tripping;
 cleaner + free anyway — pulled `llama3.1:8b`, `qwen2.5:7b` to the 3080).
 
 | pair | family | N | coverage | on-agree |
