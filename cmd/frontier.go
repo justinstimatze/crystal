@@ -33,14 +33,16 @@ import (
 // party gateways are listed and excluded unless --data-class=public.
 type FrontierCmd struct {
 	Home         []string `help:"Scan these home dirs' live transcripts (first run only; the snapshot freezes them)."`
-	Snapshot     string   `help:"Frozen command list (JSON). Read if it exists, written from --home otherwise. Freezes the live corpus so reruns measure the same inputs." required:""`
+	Snapshot     string   `help:"Frozen command list (JSON). Read if it exists, written from --home otherwise. Freezes the live corpus so reruns measure the same inputs. Required unless --labels is set."`
+	Labels       string   `help:"Hand-labelled command set (JSONL: cmd, label). Scores every cell against these labels instead of against the rule; no sampling. See docs/TRIAGE_CATEGORIES.md."`
+	Define       bool     `help:"Send the written category definitions (docs/TRIAGE_CATEGORIES.md) to model cells with each command."`
 	Covered      int      `help:"Covered-pool sample size." default:"40"`
 	Residual     int      `help:"Residual-pool sample size." default:"30"`
 	Seed         int64    `help:"Sampling seed." default:"1"`
-	Cells        string   `help:"Comma-separated cells to run." default:"rule,haiku,sonnet,opus,modal"`
+	Cells        string   `help:"Comma-separated cells to run." default:"rule,haiku,sonnet,opus,modal,gateway"`
 	Reference    string   `help:"Cell whose answers are the residual pool's reference." default:"opus"`
 	DataClass    string   `help:"Data class of the instances: transcript or public." default:"transcript" enum:"transcript,public"`
-	Bar          float64  `help:"Minimum covered-pool agreement for a cell to enter the lane list." default:"0.9"`
+	Bar          float64  `help:"Minimum quality for a cell to enter the lane list: label accuracy with --labels, covered-pool agreement with the rule otherwise." default:"0.9"`
 	ModalUSDHour float64  `help:"Modal GPU $/hour for pricing the modal cell (from your bill; 0 = unpriced)." default:"0"`
 	CacheDir     string   `help:"Disk cache dir for LLM calls." default:".crystal-cache"`
 	JSON         bool     `help:"Emit rows as JSON."`
@@ -93,17 +95,95 @@ type FrontierRow struct {
 	P50MS         int64   `json:"p50_ms"`
 	P95MS         int64   `json:"p95_ms"`
 	USDPer1k      float64 `json:"usd_per_1k_calls"` // -1 = unpriced
+	LabelN        int     `json:"label_n,omitempty"`
+	LabelAcc      float64 `json:"label_acc,omitempty"`            // correct / all labelled; abstain counts wrong
+	LabelAccFires float64 `json:"label_acc_rule_fires,omitempty"` // on commands the rule labels
+	LabelAccAbst  float64 `json:"label_acc_rule_abstains,omitempty"`
+	Quality       float64 `json:"quality"` // LabelAcc with --labels, CoveredAgree otherwise
 	Pareto        bool    `json:"pareto"`
 }
 
 const frontierSys = "Classify this shell command into EXACTLY ONE category. Reply with only the category word: "
 
-func (c *FrontierCmd) Run() error {
-	cmds, err := c.loadSnapshot()
-	if err != nil {
-		return usageError{err}
+// frontierDefs mirrors docs/TRIAGE_CATEGORIES.md; keep the two in step.
+const frontierDefs = `
+
+Definitions:
+- network: makes a network request: a git remote (push, pull, fetch, clone, ls-remote), gh, HTTP clients, ssh/scp/rsync to a host, DNS and reachability probes. Localhost counts.
+- install: adds, removes or updates dependencies or tools: package managers, go install, go get, go mod tidy, and a downloaded script piped into a shell.
+- file-edit: creates, changes, moves or deletes files or directories: sed -i, mv, cp, rm, mkdir, touch, chmod, ln, patch, formatters that rewrite in place, find -delete, and literal text redirected into a file.
+- git: a local git operation that does not contact a remote: status, diff, log, add, commit, branch, checkout, rebase, stash, remote -v, worktree.
+- build/test: compiles, tests, lints, type-checks, or runs the project's own program: go build/test/vet/run, make, cargo, pytest, npm test, npm run, tsc, linters, docker build, ./bin/...
+- search/inspect: reads state without changing it: rg, grep, find (without -delete), ls, cat, head, tail, sed -n, awk that prints, wc, jq, diff, stat, ps, df, du, which, go doc.
+- other: anything else: process and session control (kill, sleep, tmux, source, export), printing literal text, one-off interpreter snippets, service managers, docker compose up.
+- nav: changes directory and does nothing else (cd, pushd, popd).
+
+Compound commands: split on &&, || and ;, label each part, and answer with the part ranking highest in: network > install > file-edit > git > build/test > search/inspect > other > nav. A pipe is one part, labelled by its first command, except that a download piped into sh or bash is install. Wrappers (sudo, env, VAR=x, time, timeout, until/while loops) take the category of the command they wrap.`
+
+func (c *FrontierCmd) system() string {
+	s := frontierSys + strings.Join(triageCategories, ", ") + "."
+	if c.Define {
+		s += frontierDefs
 	}
-	covered, residual := c.sample(cmds)
+	return s
+}
+
+type labelled struct {
+	Cmd   string `json:"cmd"`
+	Label string `json:"label"`
+	Why   string `json:"why,omitempty"`
+}
+
+// loadLabels reads the hand-labelled set and splits it by whether the rule
+// fires, so the rule-agreement columns stay comparable with transcript runs.
+func (c *FrontierCmd) loadLabels() (covered, residual []string, gold map[string]string, err error) {
+	b, err := os.ReadFile(c.Labels)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	gold = map[string]string{}
+	for i, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		var l labelled
+		if err := json.Unmarshal([]byte(line), &l); err != nil {
+			return nil, nil, nil, fmt.Errorf("%s:%d: %w", c.Labels, i+1, err)
+		}
+		if !validCategory(l.Label) {
+			return nil, nil, nil, fmt.Errorf("%s:%d: label %q is not a category", c.Labels, i+1, l.Label)
+		}
+		if _, dup := gold[l.Cmd]; dup {
+			return nil, nil, nil, fmt.Errorf("%s:%d: duplicate command", c.Labels, i+1)
+		}
+		gold[l.Cmd] = l.Label
+		if detClassify(l.Cmd) != "" {
+			covered = append(covered, l.Cmd)
+		} else {
+			residual = append(residual, l.Cmd)
+		}
+	}
+	return covered, residual, gold, nil
+}
+
+func (c *FrontierCmd) Run() error {
+	var covered, residual []string
+	var gold map[string]string
+	nCmds := 0
+	if c.Labels != "" {
+		var err error
+		if covered, residual, gold, err = c.loadLabels(); err != nil {
+			return usageError{err}
+		}
+		nCmds = len(gold)
+	} else {
+		if c.Snapshot == "" {
+			return usageError{fmt.Errorf("one of --snapshot or --labels is required")}
+		}
+		cmds, err := c.loadSnapshot()
+		if err != nil {
+			return usageError{err}
+		}
+		nCmds = len(cmds)
+		covered, residual = c.sample(cmds)
+	}
 	cells, err := c.buildCells()
 	if err != nil {
 		return usageError{err}
@@ -125,6 +205,7 @@ func (c *FrontierCmd) Run() error {
 		answers[cell.Name] = got
 		rows = append(rows, row)
 	}
+	rows = c.addCascades(rows, cells, answers)
 
 	ref := answers[c.Reference]
 	for i := range rows {
@@ -134,11 +215,12 @@ func (c *FrontierCmd) Run() error {
 			continue
 		}
 		c.score(r, got, covered, residual, ref)
+		c.scoreLabels(r, got, covered, residual, gold)
 	}
 	markPareto(rows)
 
 	if c.Dump != "" {
-		if err := c.dump(answers, covered, residual); err != nil {
+		if err := c.dump(answers, covered, residual, gold); err != nil {
 			return err
 		}
 	}
@@ -147,7 +229,7 @@ func (c *FrontierCmd) Run() error {
 		enc.SetIndent("", "  ")
 		return enc.Encode(rows)
 	}
-	c.print(rows, len(cmds), len(covered), len(residual))
+	c.print(rows, nCmds, len(covered), len(residual), gold != nil)
 	return nil
 }
 
@@ -245,7 +327,7 @@ func (c *FrontierCmd) buildCells() ([]frontierCell, error) {
 		model, client := m.model, ac
 		cells = append(cells, frontierCell{Name: m.name, Executor: "LLM " + model, Placement: "Anthropic API", Leaves: "vendor-session",
 			run: func(ctx context.Context, cmd string) (cellAnswer, error) {
-				r, err := client.Classify(ctx, model, frontierSys+strings.Join(triageCategories, ", ")+".", cmd, 8)
+				r, err := client.Classify(ctx, model, c.system(), cmd, 8)
 				if err != nil {
 					return cellAnswer{}, err
 				}
@@ -269,7 +351,7 @@ func (c *FrontierCmd) buildCells() ([]frontierCell, error) {
 			cell.Executor = "LLM " + model
 			rate := c.ModalUSDHour
 			cell.run = func(ctx context.Context, cmd string) (cellAnswer, error) {
-				r, err := mc.Classify(ctx, model, frontierSys+strings.Join(triageCategories, ", ")+".", cmd, 8)
+				r, err := mc.Classify(ctx, model, c.system(), cmd, 8)
 				if err != nil {
 					return cellAnswer{}, err
 				}
@@ -282,7 +364,77 @@ func (c *FrontierCmd) buildCells() ([]frontierCell, error) {
 		}
 		cells = append(cells, cell)
 	}
+	if want["gateway"] {
+		// Any OpenAI-compatible endpoint run by someone else. Leaves = third-party,
+		// so it runs only on data class "public".
+		cell := frontierCell{Name: "gateway", Executor: "LLM open (gateway)", Placement: "third-party API", Leaves: "third-party"}
+		model := os.Getenv("GATEWAY_MODEL")
+		if gc, err := oaichat.New(c.CacheDir); err == nil && model != "" && oaichat.BaseURL() != "" {
+			cell.Executor = "LLM " + model
+			cell.run = func(ctx context.Context, cmd string) (cellAnswer, error) {
+				r, err := gc.Classify(ctx, model, c.system(), cmd, 8)
+				if err != nil {
+					return cellAnswer{}, err
+				}
+				return cellAnswer{label: parseCategory(r.Text), latency: r.LatencyMS, usd: -1}, nil
+			}
+		}
+		cells = append(cells, cell)
+	}
 	return cells, nil
+}
+
+// addCascades adds a "rule>X" row for each up model cell X: the rule answers
+// where it fires and X answers the rest. That is the lane list as one cell, so
+// it can be scored and Pareto-ranked against the single cells.
+func (c *FrontierCmd) addCascades(rows []FrontierRow, cells []frontierCell, answers map[string]map[string]cellAnswer) []FrontierRow {
+	rule := answers["rule"]
+	if rule == nil {
+		return rows
+	}
+	for _, cell := range cells {
+		got := answers[cell.Name]
+		if cell.Name == "rule" || got == nil {
+			continue
+		}
+		name := "rule>" + cell.Name
+		out := map[string]cellAnswer{}
+		for cmd, a := range got {
+			if r := rule[cmd]; !r.abstain {
+				out[cmd] = r
+			} else {
+				out[cmd] = a
+			}
+		}
+		answers[name] = out
+		rows = append(rows, FrontierRow{Cell: name, Executor: "cascade", Placement: "rule, then " + cell.Placement, Leaves: cell.Leaves, Allowed: true, Up: true})
+	}
+	return rows
+}
+
+// scoreLabels scores a cell against the hand labels. Abstaining counts as
+// wrong, so a cell that answers less cannot look better by skipping hard cases.
+func (c *FrontierCmd) scoreLabels(r *FrontierRow, got map[string]cellAnswer, covered, residual []string, gold map[string]string) {
+	r.Quality = r.CoveredAgree
+	if gold == nil {
+		return
+	}
+	acc := func(cmds []string) (int, int) {
+		ok := 0
+		for _, cmd := range cmds {
+			if a := got[cmd]; !a.abstain && a.label == gold[cmd] {
+				ok++
+			}
+		}
+		return ok, len(cmds)
+	}
+	okC, nC := acc(covered)
+	okR, nR := acc(residual)
+	r.LabelN = nC + nR
+	r.LabelAcc = frac(okC+okR, nC+nR)
+	r.LabelAccFires = frac(okC, nC)
+	r.LabelAccAbst = frac(okR, nR)
+	r.Quality = r.LabelAcc
 }
 
 // runCell runs a cell over every instance. The first error marks the lane down
@@ -377,8 +529,8 @@ func (c *FrontierCmd) score(r *FrontierRow, got map[string]cellAnswer, covered, 
 // other three only.
 func markPareto(rows []FrontierRow) {
 	better := func(a, b FrontierRow) bool { // a dominates b
-		ge := a.CoveredAgree >= b.CoveredAgree && (1-a.Abstain) >= (1-b.Abstain) && a.P50MS <= b.P50MS
-		gt := a.CoveredAgree > b.CoveredAgree || a.Abstain < b.Abstain || a.P50MS < b.P50MS
+		ge := a.Quality >= b.Quality && (1-a.Abstain) >= (1-b.Abstain) && a.P50MS <= b.P50MS
+		gt := a.Quality > b.Quality || a.Abstain < b.Abstain || a.P50MS < b.P50MS
 		if a.USDPer1k >= 0 && b.USDPer1k >= 0 {
 			ge = ge && a.USDPer1k <= b.USDPer1k
 			gt = gt || a.USDPer1k < b.USDPer1k
@@ -399,8 +551,12 @@ func markPareto(rows []FrontierRow) {
 	}
 }
 
-func (c *FrontierCmd) print(rows []FrontierRow, nCmds, nCov, nRes int) {
+func (c *FrontierCmd) print(rows []FrontierRow, nCmds, nCov, nRes int, labelled bool) {
 	fmt.Printf("frontier: DECIDE node = categorize a Bash command (%d-way closed set)\n", len(triageCategories))
+	if labelled {
+		c.printLabelled(rows, nCmds, nCov, nRes)
+		return
+	}
 	fmt.Printf("snapshot %s: %d unique commands; sampled covered=%d (label = rule), residual=%d (reference = %s); data class %s\n\n",
 		c.Snapshot, nCmds, nCov, nRes, c.Reference, c.DataClass)
 	fmt.Printf("%-9s %-15s %-15s %-8s %-8s %-8s %-7s %-7s %-8s %-8s %-10s %s\n",
@@ -427,7 +583,7 @@ func (c *FrontierCmd) print(rows []FrontierRow, nCmds, nCov, nRes int) {
 	// bar, ordered by leaves (closer to home first), then $, then p50.
 	var lanes []FrontierRow
 	for _, r := range rows {
-		if r.Allowed && r.Up && r.Cell != "rule" && r.CoveredAgree >= c.Bar {
+		if r.Allowed && r.Up && r.Cell != "rule" && !strings.HasPrefix(r.Cell, "rule>") && r.Quality >= c.Bar {
 			lanes = append(lanes, r)
 		}
 	}
@@ -451,9 +607,38 @@ func (c *FrontierCmd) print(rows []FrontierRow, nCmds, nCov, nRes int) {
 	fmt.Println("res=ref is agreement with the reference cell where no ground truth exists — it is agreement, not accuracy.")
 }
 
+func (c *FrontierCmd) printLabelled(rows []FrontierRow, nCmds, nCov, nRes int) {
+	defs := "category names only"
+	if c.Define {
+		defs = "names + written definitions"
+	}
+	fmt.Printf("labels %s: %d commands (rule fires on %d, abstains on %d); prompt: %s; data class %s\n\n",
+		c.Labels, nCmds, nCov, nRes, defs, c.DataClass)
+	fmt.Printf("%-15s %-13s %-6s %-11s %-11s %-8s %-7s %-7s %-7s %-9s %-6s %s\n",
+		"cell", "leaves", "acc", "acc|fires", "acc|abst", "abstain", "invalid", "p50ms", "p95ms", "$/1k", "pareto", "note")
+	for _, r := range rows {
+		if !r.Allowed || !r.Up {
+			fmt.Printf("%-15s %-13s %s\n", r.Cell, r.Leaves, r.Note)
+			continue
+		}
+		usd := "unpriced"
+		if r.USDPer1k >= 0 {
+			usd = fmt.Sprintf("%.4f", r.USDPer1k)
+		}
+		p := ""
+		if r.Pareto {
+			p = "★"
+		}
+		fmt.Printf("%-15s %-13s %-6.2f %-11.2f %-11.2f %-8.2f %-7.2f %-7d %-7d %-9s %-6s %s\n",
+			r.Cell, r.Leaves, r.LabelAcc, r.LabelAccFires, r.LabelAccAbst, r.Abstain, r.Invalid, r.P50MS, r.P95MS, usd, p, r.Note)
+	}
+	fmt.Println("\nReading: acc counts an abstain as wrong. acc|fires and acc|abst split the set by whether the rule labels the command.")
+	fmt.Println("rule>X answers with the rule where it fires and with X elsewhere: the lane list as one cell.")
+}
+
 // dump writes one JSONL line per sampled command so disagreements can be read,
 // not just counted.
-func (c *FrontierCmd) dump(answers map[string]map[string]cellAnswer, covered, residual []string) error {
+func (c *FrontierCmd) dump(answers map[string]map[string]cellAnswer, covered, residual []string, gold map[string]string) error {
 	f, err := os.OpenFile(c.Dump, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
@@ -468,7 +653,11 @@ func (c *FrontierCmd) dump(answers map[string]map[string]cellAnswer, covered, re
 					labels[cell] = a.label
 				}
 			}
-			if err := enc.Encode(map[string]any{"pool": pool, "cmd": cmd, "rule": detClassify(cmd), "labels": labels}); err != nil {
+			rec := map[string]any{"pool": pool, "cmd": cmd, "rule": detClassify(cmd), "labels": labels}
+			if gold != nil {
+				rec["gold"] = gold[cmd]
+			}
+			if err := enc.Encode(rec); err != nil {
 				return err
 			}
 		}

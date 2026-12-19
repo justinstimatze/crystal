@@ -75,7 +75,7 @@ type Client struct {
 	maxRetries int // generous retries for transient throttles (budget window, 429, 5xx)
 }
 
-// BaseURL returns GATEWAY_BASE_URL or the gateway default.
+// BaseURL returns GATEWAY_BASE_URL, or "" when it is unset.
 func BaseURL() string {
 	if u := os.Getenv("GATEWAY_BASE_URL"); u != "" {
 		return strings.TrimRight(u, "/")

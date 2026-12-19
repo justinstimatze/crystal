@@ -1,0 +1,137 @@
+{"cmd":"git status","label":"git"}
+{"cmd":"git diff --stat HEAD~3","label":"git"}
+{"cmd":"git log --oneline -20","label":"git"}
+{"cmd":"git add -A && git commit -m \"fix: handle empty input\"","label":"git"}
+{"cmd":"git checkout -b feature/retry-backoff","label":"git"}
+{"cmd":"git stash pop","label":"git"}
+{"cmd":"git rebase -i HEAD~4","label":"git"}
+{"cmd":"git rev-parse --show-toplevel","label":"git"}
+{"cmd":"cd ~/src/app && git status","label":"git"}
+{"cmd":"git show HEAD:README.md | head -40","label":"git","why":"a pipe is labelled by its first command"}
+{"cmd":"git remote -v","label":"git"}
+{"cmd":"git worktree add ../app-review review-branch","label":"git"}
+{"cmd":"git status && go test ./...","label":"git","why":"precedence: git outranks build/test"}
+{"cmd":"git log -p -- src/parser.go | grep -n TODO","label":"git"}
+{"cmd":"git push origin main","label":"network"}
+{"cmd":"git pull --rebase","label":"network"}
+{"cmd":"git fetch --all --prune","label":"network"}
+{"cmd":"git clone https://github.com/example/widget.git","label":"network"}
+{"cmd":"gh pr view 42 --json state","label":"network"}
+{"cmd":"gh issue list --label bug","label":"network"}
+{"cmd":"curl -s https://api.example.com/health","label":"network"}
+{"cmd":"wget -q https://example.org/data.csv -O data.csv","label":"network","why":"precedence: network outranks the file it writes"}
+{"cmd":"ssh build-host 'uptime'","label":"network"}
+{"cmd":"scp report.pdf user@host:/srv/reports/","label":"network"}
+{"cmd":"rsync -av ./site/ deploy@host:/var/www/site/","label":"network"}
+{"cmd":"git add . && git commit -m \"wip\" && git push","label":"network"}
+{"cmd":"cd repo && git pull && make","label":"network","why":"precedence: network outranks build/test"}
+{"cmd":"git ls-remote origin","label":"network"}
+{"cmd":"gh api repos/example/widget/releases/latest --jq .tag_name","label":"network"}
+{"cmd":"until curl -sf localhost:8080/healthz; do sleep 1; done","label":"network","why":"localhost counts; the loop wraps curl"}
+{"cmd":"nc -zv db.internal 5432","label":"network"}
+{"cmd":"dig +short example.com","label":"network"}
+{"cmd":"ping -c 3 10.0.0.1","label":"network"}
+{"cmd":"go install golang.org/x/tools/gopls@latest","label":"install"}
+{"cmd":"pip install -r requirements.txt","label":"install"}
+{"cmd":"npm install","label":"install"}
+{"cmd":"npm i -D vitest","label":"install"}
+{"cmd":"yarn add zod","label":"install"}
+{"cmd":"brew install ripgrep","label":"install"}
+{"cmd":"sudo apt-get install -y jq","label":"install"}
+{"cmd":"cargo install cargo-nextest","label":"install","why":"cargo install is install even though the rule treats every cargo as build/test"}
+{"cmd":"go get github.com/stretchr/testify@v1.9.0","label":"install"}
+{"cmd":"go mod tidy","label":"install"}
+{"cmd":"pnpm add @tanstack/react-query","label":"install"}
+{"cmd":"uv pip install httpx","label":"install"}
+{"cmd":"curl -fsSL https://example.org/install.sh | sh","label":"install","why":"a download piped into sh is install"}
+{"cmd":"go install ./cmd/tool && tool --version","label":"install"}
+{"cmd":"poetry add requests","label":"install"}
+{"cmd":"pip3 install --user black","label":"install"}
+{"cmd":"npx playwright install chromium","label":"install"}
+{"cmd":"go test ./...","label":"build/test"}
+{"cmd":"go build -o bin/server ./cmd/server","label":"build/test"}
+{"cmd":"go vet ./...","label":"build/test"}
+{"cmd":"make test","label":"build/test"}
+{"cmd":"cargo build --release","label":"build/test"}
+{"cmd":"pytest -k \"parser and not slow\" -x","label":"build/test"}
+{"cmd":"npm test","label":"build/test"}
+{"cmd":"npm run build","label":"build/test"}
+{"cmd":"cd web && npm run lint","label":"build/test"}
+{"cmd":"go test -run TestParse -v ./internal/parse 2>&1 | tail -30","label":"build/test"}
+{"cmd":"golangci-lint run ./...","label":"build/test"}
+{"cmd":"tsc --noEmit","label":"build/test"}
+{"cmd":"eslint src/","label":"build/test"}
+{"cmd":"python -m pytest tests/unit","label":"build/test"}
+{"cmd":"./gradlew test","label":"build/test"}
+{"cmd":"go run ./cmd/demo --dry-run","label":"build/test"}
+{"cmd":"node scripts/build.js","label":"build/test"}
+{"cmd":"CGO_ENABLED=0 go build ./...","label":"build/test","why":"an env assignment wraps the command"}
+{"cmd":"staticcheck ./...","label":"build/test"}
+{"cmd":"ruff check .","label":"build/test"}
+{"cmd":"mypy src/","label":"build/test"}
+{"cmd":"docker build -t app:dev .","label":"build/test"}
+{"cmd":"go build ./... && ./bin/server --check-config","label":"build/test"}
+{"cmd":"time make bench","label":"build/test"}
+{"cmd":"bun test","label":"build/test"}
+{"cmd":"cargo clippy -- -D warnings","label":"build/test"}
+{"cmd":"rg -n \"func main\" --type go","label":"search/inspect"}
+{"cmd":"grep -rn \"TODO\" src/","label":"search/inspect"}
+{"cmd":"find . -name \"*.go\" -newer go.mod","label":"search/inspect"}
+{"cmd":"ls -la ~/.config","label":"search/inspect"}
+{"cmd":"cat go.mod","label":"search/inspect"}
+{"cmd":"head -50 CHANGELOG.md","label":"search/inspect"}
+{"cmd":"tail -f /var/log/app.log","label":"search/inspect"}
+{"cmd":"wc -l internal/*/*.go","label":"search/inspect"}
+{"cmd":"jq '.dependencies' package.json","label":"search/inspect"}
+{"cmd":"sed -n '120,180p' cmd/root.go","label":"search/inspect","why":"sed -n prints; only sed -i edits"}
+{"cmd":"awk -F, '{print $2}' data.csv | sort | uniq -c","label":"search/inspect"}
+{"cmd":"tree -L 2 internal","label":"search/inspect"}
+{"cmd":"diff -u old.txt new.txt","label":"search/inspect"}
+{"cmd":"stat config.yaml","label":"search/inspect"}
+{"cmd":"ps aux | grep postgres","label":"search/inspect"}
+{"cmd":"df -h","label":"search/inspect"}
+{"cmd":"du -sh node_modules","label":"search/inspect"}
+{"cmd":"file bin/server","label":"search/inspect"}
+{"cmd":"cd ~/src/app && rg -l \"retry\"","label":"search/inspect"}
+{"cmd":"which go","label":"search/inspect"}
+{"cmd":"go doc net/http.Client","label":"search/inspect"}
+{"cmd":"lsof -i :8080","label":"search/inspect"}
+{"cmd":"env | grep -i proxy","label":"search/inspect"}
+{"cmd":"go list -m all | grep yaml","label":"search/inspect"}
+{"cmd":"less README.md","label":"search/inspect"}
+{"cmd":"fd -e md . docs/","label":"search/inspect"}
+{"cmd":"sed -i 's/oldName/newName/g' cmd/*.go","label":"file-edit"}
+{"cmd":"mv draft.md docs/design.md","label":"file-edit"}
+{"cmd":"cp .env.example .env","label":"file-edit"}
+{"cmd":"rm -rf dist/","label":"file-edit"}
+{"cmd":"mkdir -p internal/cache","label":"file-edit"}
+{"cmd":"touch internal/cache/cache.go","label":"file-edit"}
+{"cmd":"chmod +x scripts/release.sh","label":"file-edit"}
+{"cmd":"echo 'export PATH=$HOME/go/bin:$PATH' >> ~/.bashrc","label":"file-edit","why":"literal text redirected into a file"}
+{"cmd":"cat > config.yaml <<'EOF'\nport: 8080\nEOF","label":"file-edit","why":"literal text redirected into a file"}
+{"cmd":"ln -s ../shared/config.yaml config.yaml","label":"file-edit"}
+{"cmd":"mkdir -p build && cd build","label":"file-edit"}
+{"cmd":"patch -p1 < fix.diff","label":"file-edit"}
+{"cmd":"find . -name \"*.orig\" -delete","label":"file-edit","why":"find -delete deletes"}
+{"cmd":"printf 'node_modules/\\n' >> .gitignore","label":"file-edit"}
+{"cmd":"gofmt -w ./cmd","label":"file-edit","why":"a formatter that rewrites in place"}
+{"cmd":"rm -f bin/* && go build -o bin/server ./cmd/server","label":"file-edit","why":"precedence: file-edit outranks build/test"}
+{"cmd":"sd 'v1\\.2' 'v1.3' README.md","label":"file-edit"}
+{"cmd":"truncate -s 0 app.log","label":"file-edit"}
+{"cmd":"cd ~/src/app","label":"nav"}
+{"cmd":"pushd internal/parse","label":"nav"}
+{"cmd":"popd","label":"nav"}
+{"cmd":"cd -","label":"nav"}
+{"cmd":"cd .. && cd docs","label":"nav"}
+{"cmd":"sleep 30","label":"other"}
+{"cmd":"kill -9 12345","label":"other"}
+{"cmd":"export GOFLAGS=-mod=mod","label":"other"}
+{"cmd":"echo \"deploy finished\"","label":"other"}
+{"cmd":"python3 -c 'import secrets; print(secrets.token_hex(16))'","label":"other"}
+{"cmd":"source .venv/bin/activate","label":"other"}
+{"cmd":"tmux new -s work","label":"other"}
+{"cmd":"date -u +%Y-%m-%dT%H:%M:%SZ","label":"other"}
+{"cmd":"docker compose up -d","label":"other"}
+{"cmd":"systemctl --user restart app","label":"other"}
+{"cmd":"clear","label":"other"}
+{"cmd":"bc <<< '2^20'","label":"other"}

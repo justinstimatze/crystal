@@ -113,3 +113,19 @@ Consequences for the design:
 3. The category set has no written definitions, so part of the disagreement comes from the prompt and would persist with any executor.
 
 Next: a labelled set with written category definitions, labels independent of the rule, then rerun. A synthetic command set written to those definitions is public data, which also lets the third-party cells run.
+
+### Second run: written definitions, hand labels
+
+`crystal frontier --labels testdata/frontier/labelled.jsonl --data-class public [--define]` scores every cell against 137 synthetic commands labelled from `docs/TRIAGE_CATEGORIES.md`. The rule fires on 84 of them and gets 0.92 of those right; it abstains on the other 53.
+
+| cell | acc, names only | acc, with definitions | p50 |
+|---|---|---|---|
+| rule | 0.56 (0.92 where it fires) | same | 0 |
+| Haiku | 0.80 | 0.89 | ~600 ms |
+| Sonnet | 0.82 | 0.96 | ~1 s |
+| Opus | 0.84 | 0.99 | ~960 ms |
+| Qwen2.5-7B on Modal | 0.80 | 0.86 | 400–600 ms |
+| 70B open model, third-party gateway | 0.60 | 0.80 | ~430 ms |
+| rule, then Sonnet | 0.91 | 0.95 | 0 / 1.1 s |
+
+Writing the definitions down was worth more than any change of tier: it lifted every model cell by 6 to 20 points. Once the definitions are in the prompt, the rule is the weak link in every cascade (rule then Opus 0.94, Opus alone 0.99), so the rule needs the same definitions before it earns its zero-cost lane. Caveat: the labels were written by a Claude model, so the Anthropic cells' scores are likely flattered against the open models'.
