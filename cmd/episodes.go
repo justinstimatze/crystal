@@ -1,0 +1,194 @@
+package cmd
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/justinstimatze/crystal/internal/episode"
+)
+
+// EpisodesCmd ranks recurring human-started workflows by what they cost on
+// every axis crystal optimizes, and measures a replacement before and after.
+//
+// This is crystal's top-down discovery: the unit is the episode (a prompt and
+// the work it set off), grouped by declared recurrence (slash command or
+// plugin prompt), and the axes are tokens, peak context, wall time, idle time
+// after the episode, and human turns. Deterministic and local: it prints
+// labels and numbers, never prompt text.
+type EpisodesCmd struct {
+	Home    []string  `help:"Home dirs to scan (transcripts at <home>/.claude/projects/*/*.jsonl). Repeatable." required:""`
+	Days    int       `help:"Only transcripts modified in the last N days." default:"14"`
+	Label   string    `help:"Only episodes with this label (e.g. /loop or plugin:<tag>)."`
+	Split   time.Time `help:"With --label: compare episodes that started before this time against those after it (RFC3339)." format:"2006-01-02T15:04:05Z07:00"`
+	Top     int       `help:"Rows to print." default:"20"`
+	MinN    int       `help:"A label needs at least this many episodes to be ranked." default:"5"`
+	Project string    `help:"Only transcripts whose project dir contains this token."`
+}
+
+// Run walks transcripts and prints the ranking or the before/after table.
+func (c *EpisodesCmd) Run() error {
+	cut := time.Now().Add(-time.Duration(c.Days) * 24 * time.Hour)
+	var all []episode.Episode
+	for _, home := range c.Home {
+		root := filepath.Join(home, ".claude", "projects")
+		_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if d.IsDir() {
+				if d.Name() == "subagents" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if !strings.HasSuffix(p, ".jsonl") || (c.Project != "" && !strings.Contains(filepath.Dir(p), c.Project)) {
+				return nil
+			}
+			if fi, err := d.Info(); err != nil || fi.ModTime().Before(cut) {
+				return nil
+			}
+			eps, err := episode.ReadFile(p)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "episodes: %s: %v\n", filepath.Base(p), err)
+			}
+			all = append(all, eps...)
+			return nil
+		})
+	}
+	var total int64
+	for _, e := range all {
+		total += e.Tokens
+	}
+	fmt.Printf("%d episodes, %.2fB input tokens, last %d days\n\n", len(all), float64(total)/1e9, c.Days)
+	if c.Label != "" {
+		var sel []episode.Episode
+		for _, e := range all {
+			if e.Label == c.Label {
+				sel = append(sel, e)
+			}
+		}
+		if c.Split.IsZero() {
+			printEpisodeRows([]episodeRow{summarizeEpisodes(c.Label, sel, total)})
+			return nil
+		}
+		var before, after []episode.Episode
+		for _, e := range sel {
+			if e.Start.Before(c.Split) {
+				before = append(before, e)
+			} else {
+				after = append(after, e)
+			}
+		}
+		printEpisodeRows([]episodeRow{summarizeEpisodes("before", before, total), summarizeEpisodes("after", after, total)})
+		return nil
+	}
+	groups := map[string][]episode.Episode{}
+	for _, e := range all {
+		groups[e.Label] = append(groups[e.Label], e)
+	}
+	var rows []episodeRow
+	for l, g := range groups {
+		if len(g) >= c.MinN {
+			rows = append(rows, summarizeEpisodes(l, g, total))
+		}
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Share > rows[j].Share })
+	if len(rows) > c.Top {
+		rows = rows[:c.Top]
+	}
+	printEpisodeRows(rows)
+	return nil
+}
+
+type episodeRow struct {
+	Label                     string
+	N, Projects               int
+	Share                     float64
+	TokM, PeakK, WallM, Turns float64
+	IdleM                     float64 // median idle after, over episodes something followed
+	IdleLong                  float64 // fraction of followed episodes idle > 5 min
+	Top                       []string
+}
+
+func summarizeEpisodes(label string, g []episode.Episode, total int64) episodeRow {
+	r := episodeRow{Label: label, N: len(g)}
+	if len(g) == 0 {
+		return r
+	}
+	proj := map[string]bool{}
+	var tok, peak, wall, turns, idle []float64
+	var sum int64
+	beh := map[string]int{}
+	long := 0
+	for _, e := range g {
+		proj[e.Project] = true
+		sum += e.Tokens
+		tok = append(tok, float64(e.Tokens))
+		peak = append(peak, float64(e.PeakCtx))
+		wall = append(wall, e.Wall())
+		turns = append(turns, float64(e.HumanTurns))
+		if e.IdleAfter >= 0 {
+			idle = append(idle, e.IdleAfter)
+			if e.IdleAfter > 300 {
+				long++
+			}
+		}
+		seen := map[string]bool{}
+		for _, b := range e.Behaviour {
+			if !seen[b] {
+				seen[b] = true
+				beh[b]++
+			}
+		}
+	}
+	r.Projects = len(proj)
+	r.Share = float64(sum) / float64(max(total, 1))
+	r.TokM = medianF(tok) / 1e6
+	r.PeakK = medianF(peak) / 1e3
+	r.WallM = medianF(wall) / 60
+	r.Turns = medianF(turns)
+	if len(idle) > 0 {
+		r.IdleM = medianF(idle) / 60
+		r.IdleLong = float64(long) / float64(len(idle))
+	}
+	type kv struct {
+		k string
+		n int
+	}
+	var kvs []kv
+	for k, n := range beh {
+		kvs = append(kvs, kv{k, n})
+	}
+	sort.Slice(kvs, func(i, j int) bool { return kvs[i].n > kvs[j].n || (kvs[i].n == kvs[j].n && kvs[i].k < kvs[j].k) })
+	for i := 0; i < len(kvs) && i < 5; i++ {
+		r.Top = append(r.Top, fmt.Sprintf("%s %d%%", kvs[i].k, kvs[i].n*100/len(g)))
+	}
+	return r
+}
+
+func medianF(xs []float64) float64 {
+	if len(xs) == 0 {
+		return 0
+	}
+	s := append([]float64(nil), xs...)
+	sort.Float64s(s)
+	if len(s)%2 == 1 {
+		return s[len(s)/2]
+	}
+	return (s[len(s)/2-1] + s[len(s)/2]) / 2
+}
+
+func printEpisodeRows(rows []episodeRow) {
+	fmt.Printf("%-28s %6s %5s %5s %7s %7s %7s %5s %7s %6s\n", "label", "share", "n", "proj", "tok(M)", "peak(k)", "wall(m)", "turns", "idle(m)", "idle>5")
+	for _, r := range rows {
+		fmt.Printf("%-28s %5.1f%% %5d %5d %7.1f %7.0f %7.1f %5.0f %7.1f %5.0f%%\n", r.Label, r.Share*100, r.N, r.Projects,
+			r.TokM, r.PeakK, r.WallM, r.Turns, r.IdleM, r.IdleLong*100)
+		if len(r.Top) > 0 {
+			fmt.Printf("    %s\n", strings.Join(r.Top, " · "))
+		}
+	}
+}
