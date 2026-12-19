@@ -15,9 +15,11 @@ package episode
 import (
 	"bufio"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 )
@@ -292,6 +294,58 @@ func Behave(name string, raw json.RawMessage) []string {
 		if strings.Contains(fp, "/memory/") {
 			out = append(out, kind+":memory")
 		}
+	}
+	return out
+}
+
+// Signatures labels each episode by what it distinctively did: the k
+// behaviour tokens with the highest count × inverse document frequency,
+// skipping tokens present in more than maxDF of all episodes (bash:echo,
+// tool:Bash), sorted so the same mix always yields the same label. An
+// episode with no tool use gets "beh:none". Deterministic, no model.
+func Signatures(eps []Episode, k int, maxDF float64) []string {
+	df := map[string]int{}
+	for _, e := range eps {
+		seen := map[string]bool{}
+		for _, b := range e.Behaviour {
+			if !seen[b] {
+				seen[b] = true
+				df[b]++
+			}
+		}
+	}
+	n := float64(len(eps))
+	out := make([]string, len(eps))
+	for i, e := range eps {
+		tf := map[string]int{}
+		for _, b := range e.Behaviour {
+			tf[b]++
+		}
+		type sc struct {
+			t string
+			s float64
+		}
+		var scored []sc
+		for t, c := range tf {
+			d := float64(df[t])
+			if d/n > maxDF {
+				continue
+			}
+			scored = append(scored, sc{t, float64(c) * math.Log(n/d)})
+		}
+		sort.Slice(scored, func(a, b int) bool {
+			return scored[a].s > scored[b].s || (scored[a].s == scored[b].s && scored[a].t < scored[b].t)
+		})
+		var keep []string
+		for j := 0; j < len(scored) && j < k; j++ {
+			keep = append(keep, scored[j].t)
+		}
+		sort.Strings(keep)
+		if len(keep) == 0 {
+			out[i] = "beh:none"
+			continue
+		}
+		out[i] = "beh:" + strings.Join(keep, "+")
 	}
 	return out
 }

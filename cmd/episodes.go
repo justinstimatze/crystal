@@ -27,6 +27,8 @@ type EpisodesCmd struct {
 	Top     int       `help:"Rows to print." default:"20"`
 	MinN    int       `help:"A label needs at least this many episodes to be ranked." default:"5"`
 	Project string    `help:"Only transcripts whose project dir contains this token."`
+	Behave  int       `help:"Relabel free-text episodes by their K most distinctive behaviour tokens (tools, MCP servers, CLI verbs, file kinds), so undeclared recurrence ranks too. 0 = off." default:"0"`
+	MaxDF   float64   `help:"With --behave: ignore behaviour tokens present in more than this fraction of episodes." default:"0.3"`
 }
 
 // Run walks transcripts and prints the ranking or the before/after table.
@@ -62,6 +64,14 @@ func (c *EpisodesCmd) Run() error {
 	var total int64
 	for _, e := range all {
 		total += e.Tokens
+	}
+	if c.Behave > 0 {
+		sigs := episode.Signatures(all, c.Behave, c.MaxDF)
+		for i := range all {
+			if all[i].Label == "free" {
+				all[i].Label = sigs[i]
+			}
+		}
 	}
 	fmt.Printf("%d episodes, %.2fB input tokens, last %d days\n\n", len(all), float64(total)/1e9, c.Days)
 	if c.Label != "" {
@@ -183,9 +193,9 @@ func medianF(xs []float64) float64 {
 }
 
 func printEpisodeRows(rows []episodeRow) {
-	fmt.Printf("%-28s %6s %5s %5s %7s %7s %7s %5s %7s %6s\n", "label", "share", "n", "proj", "tok(M)", "peak(k)", "wall(m)", "turns", "idle(m)", "idle>5")
+	fmt.Printf("%-44s %6s %5s %5s %7s %7s %7s %5s %7s %6s\n", "label", "share", "n", "proj", "tok(M)", "peak(k)", "wall(m)", "turns", "idle(m)", "idle>5")
 	for _, r := range rows {
-		fmt.Printf("%-28s %5.1f%% %5d %5d %7.1f %7.0f %7.1f %5.0f %7.1f %5.0f%%\n", r.Label, r.Share*100, r.N, r.Projects,
+		fmt.Printf("%-44s %5.1f%% %5d %5d %7.1f %7.0f %7.1f %5.0f %7.1f %5.0f%%\n", r.Label, r.Share*100, r.N, r.Projects,
 			r.TokM, r.PeakK, r.WallM, r.Turns, r.IdleM, r.IdleLong*100)
 		if len(r.Top) > 0 {
 			fmt.Printf("    %s\n", strings.Join(r.Top, " · "))

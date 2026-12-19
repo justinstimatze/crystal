@@ -71,3 +71,19 @@ func TestReadFile(t *testing.T) {
 		t.Errorf("second episode = %+v", eps[1])
 	}
 }
+
+func TestSignatures(t *testing.T) {
+	eps := []Episode{
+		{Behaviour: []string{"tool:Bash", "wext:.go", "wext:.go", "bash:go-test"}},
+		{Behaviour: []string{"tool:Bash", "mcp:browser", "mcp:browser"}},
+		{Behaviour: []string{"tool:Bash"}},
+		{},
+	}
+	got := Signatures(eps, 1, 0.5)
+	want := []string{"beh:wext:.go", "beh:mcp:browser", "beh:none", "beh:none"}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("episode %d: got %q want %q", i, got[i], want[i])
+		}
+	}
+}
