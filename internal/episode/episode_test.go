@@ -67,6 +67,9 @@ func TestReadFile(t *testing.T) {
 			t.Errorf("behaviour %q missing %s", beh, want)
 		}
 	}
+	if eps[1].SessionStart != e.Start || e.SessionStart != e.Start {
+		t.Errorf("session start %v, want %v", eps[1].SessionStart, e.Start)
+	}
 	if eps[1].Label != "free" || eps[1].IdleAfter != -1 {
 		t.Errorf("second episode = %+v", eps[1])
 	}

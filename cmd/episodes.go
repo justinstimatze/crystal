@@ -20,15 +20,16 @@ import (
 // after the episode, and human turns. Deterministic and local: it prints
 // labels and numbers, never prompt text.
 type EpisodesCmd struct {
-	Home    []string  `help:"Home dirs to scan (transcripts at <home>/.claude/projects/*/*.jsonl). Repeatable." required:""`
-	Days    int       `help:"Only transcripts modified in the last N days." default:"14"`
-	Label   string    `help:"Only episodes with this label (e.g. /loop or plugin:<tag>)."`
-	Split   time.Time `help:"With --label: compare episodes that started before this time against those after it (RFC3339)." format:"2006-01-02T15:04:05Z07:00"`
-	Top     int       `help:"Rows to print." default:"20"`
-	MinN    int       `help:"A label needs at least this many episodes to be ranked." default:"5"`
-	Project string    `help:"Only transcripts whose project dir contains this token."`
-	Behave  int       `help:"Relabel free-text episodes by their K most distinctive behaviour tokens (tools, MCP servers, CLI verbs, file kinds), so undeclared recurrence ranks too. 0 = off." default:"0"`
-	MaxDF   float64   `help:"With --behave: ignore behaviour tokens present in more than this fraction of episodes." default:"0.3"`
+	Home      []string  `help:"Home dirs to scan (transcripts at <home>/.claude/projects/*/*.jsonl). Repeatable." required:""`
+	Days      int       `help:"Only transcripts modified in the last N days." default:"14"`
+	Label     string    `help:"Only episodes with this label (e.g. /loop or plugin:<tag>)."`
+	Split     time.Time `help:"With --label: compare episodes that started before this time against those after it (RFC3339)." format:"2006-01-02T15:04:05Z07:00"`
+	BySession bool      `name:"by-session" help:"With --split: an episode counts as after only if its whole session started after the split (for changes that load at session start)."`
+	Top       int       `help:"Rows to print." default:"20"`
+	MinN      int       `help:"A label needs at least this many episodes to be ranked." default:"5"`
+	Project   string    `help:"Only transcripts whose project dir contains this token."`
+	Behave    int       `help:"Relabel free-text episodes by their K most distinctive behaviour tokens (tools, MCP servers, CLI verbs, file kinds), so undeclared recurrence ranks too. 0 = off." default:"0"`
+	MaxDF     float64   `help:"With --behave: ignore behaviour tokens present in more than this fraction of episodes." default:"0.3"`
 }
 
 // Run walks transcripts and prints the ranking or the before/after table.
@@ -87,7 +88,11 @@ func (c *EpisodesCmd) Run() error {
 		}
 		var before, after []episode.Episode
 		for _, e := range sel {
-			if e.Start.Before(c.Split) {
+			at := e.Start
+			if c.BySession {
+				at = e.SessionStart
+			}
+			if at.Before(c.Split) {
 				before = append(before, e)
 			} else {
 				after = append(after, e)

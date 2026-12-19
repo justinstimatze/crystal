@@ -26,17 +26,20 @@ import (
 
 // Episode is one human-started unit of work and its measured axes.
 type Episode struct {
-	Project    string    `json:"project"`
-	Session    string    `json:"session"`
-	Label      string    `json:"label"` // "/slash", "plugin:tag" or "free"
-	Start      time.Time `json:"start"`
-	End        time.Time `json:"end"`
-	Tokens     int64     `json:"tokens"`   // input + cache read + cache creation, summed over calls
-	Out        int64     `json:"out"`      // output tokens
-	PeakCtx    int64     `json:"peak_ctx"` // largest single-call input, the context the work ran at
-	Calls      int       `json:"calls"`
-	Tools      int       `json:"tools"`
-	HumanTurns int       `json:"human_turns"`
+	Project string `json:"project"`
+	Session string `json:"session"`
+	// SessionStart is the first timestamp in the transcript, so a change
+	// that only reaches sessions started after it can be split on.
+	SessionStart time.Time `json:"session_start"`
+	Label        string    `json:"label"` // "/slash", "plugin:tag" or "free"
+	Start        time.Time `json:"start"`
+	End          time.Time `json:"end"`
+	Tokens       int64     `json:"tokens"`   // input + cache read + cache creation, summed over calls
+	Out          int64     `json:"out"`      // output tokens
+	PeakCtx      int64     `json:"peak_ctx"` // largest single-call input, the context the work ran at
+	Calls        int       `json:"calls"`
+	Tools        int       `json:"tools"`
+	HumanTurns   int       `json:"human_turns"`
 	// IdleAfter is the gap from this episode's last assistant event to the
 	// next human prompt in the same session, or -1 when none followed. A
 	// long gap after a hook-started episode means the session sat waiting.
@@ -155,12 +158,16 @@ func ReadFile(path string) ([]Episode, error) {
 		eps = append(eps, *cur)
 		cur = nil
 	}
+	var first time.Time
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 1<<20), 64<<20)
 	for sc.Scan() {
 		var e entry
 		if json.Unmarshal(sc.Bytes(), &e) != nil || e.IsSidechain {
 			continue
+		}
+		if first.IsZero() && !e.Timestamp.IsZero() {
+			first = e.Timestamp
 		}
 		var m message
 		if json.Unmarshal(e.Message, &m) != nil {
@@ -219,6 +226,9 @@ func ReadFile(path string) ([]Episode, error) {
 		}
 	}
 	flush(time.Time{})
+	for i := range eps {
+		eps[i].SessionStart = first
+	}
 	return eps, sc.Err()
 }
 
