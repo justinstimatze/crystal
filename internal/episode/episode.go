@@ -14,6 +14,8 @@ package episode
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"math"
 	"os"
@@ -45,6 +47,21 @@ type Episode struct {
 	// long gap after a hook-started episode means the session sat waiting.
 	IdleAfter float64  `json:"idle_after_s"`
 	Behaviour []string `json:"beh"`
+	// Opening read: the episode's first tool call was a read. OpenKey hashes
+	// its normalized input (digits and hex runs folded) so reads of the same
+	// target recur under one key; OpenNamed says a path it read was written
+	// in the prompt that started the episode; OpenTok is the input of the
+	// call that issued it, the full-context turn an injected read would save.
+	OpenKey   string `json:"open_key,omitempty"`
+	OpenNamed bool   `json:"open_named,omitempty"`
+	OpenTok   int64  `json:"open_tok,omitempty"`
+}
+
+// Prefetchable reports whether the opening read's target was known before
+// the turn: named in the prompt, or a key at least minRepeat episodes of
+// the same label share.
+func (e Episode) Prefetchable(keyCount map[string]int, minRepeat int) bool {
+	return e.OpenKey != "" && (e.OpenNamed || keyCount[e.OpenKey] >= minRepeat)
 }
 
 // Wall is the episode's wall-clock duration in seconds.
@@ -159,6 +176,7 @@ func ReadFile(path string) ([]Episode, error) {
 		cur = nil
 	}
 	var first time.Time
+	var prompt string // text that started cur, kept only to test OpenNamed
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 1<<20), 64<<20)
 	for sc.Scan() {
@@ -193,6 +211,7 @@ func ReadFile(path string) ([]Episode, error) {
 			flush(e.Timestamp)
 			cur = &Episode{Project: project, Session: e.SessionID, Label: label,
 				Start: e.Timestamp, End: e.Timestamp, HumanTurns: 1}
+			prompt = txt
 		case "assistant":
 			if cur == nil {
 				continue
@@ -204,6 +223,13 @@ func ReadFile(path string) ([]Episode, error) {
 			_ = json.Unmarshal(m.Content, &bs)
 			for _, b := range bs {
 				if b.Type == "tool_use" {
+					if cur.Tools == 0 && IsRead(b.Name, b.Input) {
+						cur.OpenKey = openKey(b.Name, b.Input)
+						cur.OpenNamed = namesPath(prompt, b.Input)
+						if m.Usage != nil {
+							cur.OpenTok = m.Usage.Input + m.Usage.CacheRead + m.Usage.CacheCreate
+						}
+					}
 					cur.Tools++
 					cur.Behaviour = append(cur.Behaviour, Behave(b.Name, b.Input)...)
 				}
@@ -233,6 +259,80 @@ func ReadFile(path string) ([]Episode, error) {
 }
 
 var segRE = regexp.MustCompile(`&&|\|\||;|\|`)
+
+// readVerbs are Behave tokens for Bash segments that only look.
+var readVerbs = map[string]bool{"cat": true, "tail": true, "head": true, "grep": true, "rg": true,
+	"ls": true, "jq": true, "sed": true, "awk": true, "wc": true, "find": true, "cut": true,
+	"sort": true, "uniq": true, "echo": true, "date": true, "sleep": true, "true": true,
+	"git-log": true, "git-status": true, "git-diff": true, "git-show": true, "git-fetch": true,
+	"gh-pr": true, "gh-run": true, "gh-api": true, "gh-issue": true}
+
+var mcpReadRE = regexp.MustCompile(`(?i)(peek|read|get|list|view|status|digest|search|who)`)
+
+// IsRead reports whether a tool call only gathers information: Read, a
+// Bash pipeline made of look-only verbs, or an MCP tool named for reading.
+func IsRead(name string, raw json.RawMessage) bool {
+	switch {
+	case name == "Read" || name == "Grep" || name == "Glob":
+		return true
+	case strings.HasPrefix(name, "mcp__"):
+		p := strings.Split(name, "__")
+		return mcpReadRE.MatchString(p[len(p)-1])
+	case name != "Bash":
+		return false
+	}
+	verbs := 0
+	for _, t := range Behave(name, raw) {
+		v, ok := strings.CutPrefix(t, "bash:")
+		if !ok {
+			continue
+		}
+		if i := strings.IndexByte(v, '-'); i > 0 && subcommandTools[v[:i]] {
+			if !readVerbs[v] {
+				return false
+			}
+			continue
+		}
+		if subcommandTools[v] {
+			continue // its "tool-verb" token decides
+		}
+		if !readVerbs[v] {
+			return false
+		}
+		verbs++
+	}
+	return verbs > 0
+}
+
+var foldRE = regexp.MustCompile(`[0-9a-f]{6,}|[0-9]+`)
+
+// openKey hashes a read's tool name and input with digit and hex runs
+// folded, so the same target on another day or session gets the same key.
+func openKey(name string, raw json.RawMessage) string {
+	h := sha256.Sum256([]byte(name + "\x00" + foldRE.ReplaceAllString(string(raw), "#")))
+	return hex.EncodeToString(h[:6])
+}
+
+var pathRE = regexp.MustCompile(`[~\w.-]*/[\w./~-]+`)
+
+// namesPath reports whether a path in the read's input also appears in the
+// prompt, meaning the target was known before the model ran.
+func namesPath(prompt string, raw json.RawMessage) bool {
+	if prompt == "" {
+		return false
+	}
+	var in map[string]any
+	_ = json.Unmarshal(raw, &in)
+	for _, v := range in {
+		s, _ := v.(string)
+		for _, p := range pathRE.FindAllString(s, -1) {
+			if len(p) >= 8 && strings.Contains(prompt, p) {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // subcommandTools are the CLIs whose first argument says what was done.
 var subcommandTools = map[string]bool{"git": true, "gh": true, "go": true, "npm": true, "pnpm": true,

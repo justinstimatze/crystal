@@ -90,3 +90,32 @@ func TestSignatures(t *testing.T) {
 		}
 	}
 }
+
+func TestOpeningRead(t *testing.T) {
+	const tr = `{"type":"user","sessionId":"s","timestamp":"2026-01-01T00:00:00Z","message":{"content":"The demo plugin sent a message:\n[demo] task done, output at /tmp/x/tasks/b1.output"}}
+{"type":"assistant","sessionId":"s","timestamp":"2026-01-01T00:00:01Z","message":{"id":"m1","content":[{"type":"tool_use","name":"Bash","input":{"command":"cat /tmp/x/tasks/b1.output | tail -5"}}],"usage":{"input_tokens":1,"cache_read_input_tokens":900,"output_tokens":1}}}
+{"type":"user","sessionId":"s","timestamp":"2026-01-01T00:01:00Z","message":{"content":"please fix the failing parser test now"}}
+{"type":"assistant","sessionId":"s","timestamp":"2026-01-01T00:01:01Z","message":{"id":"m2","content":[{"type":"tool_use","name":"Bash","input":{"command":"cat a.txt > b.txt && git commit -am x"}}],"usage":{"input_tokens":1,"output_tokens":1}}}
+`
+	p := filepath.Join(t.TempDir(), "proj", "s.jsonl")
+	_ = os.MkdirAll(filepath.Dir(p), 0o755)
+	if err := os.WriteFile(p, []byte(tr), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	eps, err := ReadFile(p)
+	if err != nil || len(eps) != 2 {
+		t.Fatalf("eps %d err %v", len(eps), err)
+	}
+	if e := eps[0]; e.OpenKey == "" || !e.OpenNamed || e.OpenTok != 901 || !e.Prefetchable(nil, 3) {
+		t.Errorf("named read not caught: %+v", e)
+	}
+	if eps[1].OpenKey != "" {
+		t.Errorf("git commit counted as a read: %+v", eps[1])
+	}
+	// Same target on another day folds to the same key.
+	a := openKey("Read", []byte(`{"file_path":"/h/2026-12-01-1797725986621.md"}`))
+	b := openKey("Read", []byte(`{"file_path":"/h/2026-12-19-1797799999999.md"}`))
+	if a != b {
+		t.Errorf("dated paths gave different keys %s %s", a, b)
+	}
+}

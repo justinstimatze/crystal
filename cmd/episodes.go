@@ -30,6 +30,7 @@ type EpisodesCmd struct {
 	Project   []string  `help:"Only transcripts whose project dir contains one of these tokens. Repeatable; use it to pick the sessions that actually loaded a change."`
 	Behave    int       `help:"Relabel free-text episodes by their K most distinctive behaviour tokens (tools, MCP servers, CLI verbs, file kinds), so undeclared recurrence ranks too. 0 = off." default:"0"`
 	MaxDF     float64   `help:"With --behave: ignore behaviour tokens present in more than this fraction of episodes." default:"0.3"`
+	Repeat    int       `help:"An opening read counts as fixed-target when at least this many episodes of the label share its normalized input." default:"3"`
 }
 
 // Run walks transcripts and prints the ranking or the before/after table.
@@ -83,7 +84,7 @@ func (c *EpisodesCmd) Run() error {
 			}
 		}
 		if c.Split.IsZero() {
-			printEpisodeRows([]episodeRow{summarizeEpisodes(c.Label, sel, total)})
+			printEpisodeRows([]episodeRow{summarizeEpisodes(c.Label, sel, total, c.Repeat)})
 			return nil
 		}
 		var before, after []episode.Episode
@@ -98,7 +99,7 @@ func (c *EpisodesCmd) Run() error {
 				after = append(after, e)
 			}
 		}
-		printEpisodeRows([]episodeRow{summarizeEpisodes("before", before, total), summarizeEpisodes("after", after, total)})
+		printEpisodeRows([]episodeRow{summarizeEpisodes("before", before, total, c.Repeat), summarizeEpisodes("after", after, total, c.Repeat)})
 		return nil
 	}
 	groups := map[string][]episode.Episode{}
@@ -108,7 +109,7 @@ func (c *EpisodesCmd) Run() error {
 	var rows []episodeRow
 	for l, g := range groups {
 		if len(g) >= c.MinN {
-			rows = append(rows, summarizeEpisodes(l, g, total))
+			rows = append(rows, summarizeEpisodes(l, g, total, c.Repeat))
 		}
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Share > rows[j].Share })
@@ -126,14 +127,30 @@ type episodeRow struct {
 	TokM, PeakK, WallM, Turns float64
 	IdleM                     float64 // median idle after, over episodes something followed
 	IdleLong                  float64 // fraction of followed episodes idle > 5 min
+	Open                      float64 // fraction whose opening read had a target known before the turn
+	OpenTokM                  float64 // summed input of the calls that issued those reads, millions
 	Top                       []string
 }
 
-func summarizeEpisodes(label string, g []episode.Episode, total int64) episodeRow {
+func summarizeEpisodes(label string, g []episode.Episode, total int64, repeat int) episodeRow {
 	r := episodeRow{Label: label, N: len(g)}
 	if len(g) == 0 {
 		return r
 	}
+	keys := map[string]int{}
+	for _, e := range g {
+		if e.OpenKey != "" {
+			keys[e.OpenKey]++
+		}
+	}
+	open := 0
+	for _, e := range g {
+		if e.Prefetchable(keys, repeat) {
+			open++
+			r.OpenTokM += float64(e.OpenTok) / 1e6
+		}
+	}
+	r.Open = float64(open) / float64(len(g))
 	proj := map[string]bool{}
 	var tok, peak, wall, turns, idle []float64
 	var sum int64
@@ -198,10 +215,10 @@ func medianF(xs []float64) float64 {
 }
 
 func printEpisodeRows(rows []episodeRow) {
-	fmt.Printf("%-44s %6s %5s %5s %7s %7s %7s %5s %7s %6s\n", "label", "share", "n", "proj", "tok(M)", "peak(k)", "wall(m)", "turns", "idle(m)", "idle>5")
+	fmt.Printf("%-44s %6s %5s %5s %7s %7s %7s %5s %7s %6s %6s %8s\n", "label", "share", "n", "proj", "tok(M)", "peak(k)", "wall(m)", "turns", "idle(m)", "idle>5", "pre", "preTok(M)")
 	for _, r := range rows {
-		fmt.Printf("%-44s %5.1f%% %5d %5d %7.1f %7.0f %7.1f %5.0f %7.1f %5.0f%%\n", r.Label, r.Share*100, r.N, r.Projects,
-			r.TokM, r.PeakK, r.WallM, r.Turns, r.IdleM, r.IdleLong*100)
+		fmt.Printf("%-44s %5.1f%% %5d %5d %7.1f %7.0f %7.1f %5.0f %7.1f %5.0f%% %5.0f%% %8.1f\n", r.Label, r.Share*100, r.N, r.Projects,
+			r.TokM, r.PeakK, r.WallM, r.Turns, r.IdleM, r.IdleLong*100, r.Open*100, r.OpenTokM)
 		if len(r.Top) > 0 {
 			fmt.Printf("    %s\n", strings.Join(r.Top, " · "))
 		}
