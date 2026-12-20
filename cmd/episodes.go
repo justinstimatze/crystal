@@ -137,20 +137,7 @@ func summarizeEpisodes(label string, g []episode.Episode, total int64, repeat in
 	if len(g) == 0 {
 		return r
 	}
-	keys := map[string]int{}
-	for _, e := range g {
-		if e.OpenKey != "" {
-			keys[e.OpenKey]++
-		}
-	}
-	open := 0
-	for _, e := range g {
-		if e.Prefetchable(keys, repeat) {
-			open++
-			r.OpenTokM += float64(e.OpenTok) / 1e6
-		}
-	}
-	r.Open = float64(open) / float64(len(g))
+	r.Open, r.OpenTokM = openingReads(g, repeat)
 	proj := map[string]bool{}
 	var tok, peak, wall, turns, idle []float64
 	var sum int64
@@ -200,6 +187,25 @@ func summarizeEpisodes(label string, g []episode.Episode, total int64, repeat in
 		r.Top = append(r.Top, fmt.Sprintf("%s %d%%", kvs[i].k, kvs[i].n*100/len(g)))
 	}
 	return r
+}
+
+// openingReads returns the fraction of g whose opening read was
+// prefetchable and the summed input, in millions, of the calls that issued them.
+func openingReads(g []episode.Episode, repeat int) (float64, float64) {
+	keys := map[string]int{}
+	for _, e := range g {
+		if e.OpenKey != "" {
+			keys[e.OpenKey]++
+		}
+	}
+	n, tok := 0, 0.0
+	for _, e := range g {
+		if e.Prefetchable(keys, repeat) {
+			n++
+			tok += float64(e.OpenTok) / 1e6
+		}
+	}
+	return float64(n) / float64(max(len(g), 1)), tok
 }
 
 func medianF(xs []float64) float64 {

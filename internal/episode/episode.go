@@ -57,6 +57,18 @@ type Episode struct {
 	OpenTok   int64  `json:"open_tok,omitempty"`
 }
 
+// noteOpening records the episode's first tool call if it is a read.
+func (e *Episode) noteOpening(b block, prompt string, m message) {
+	if !IsRead(b.Name, b.Input) {
+		return
+	}
+	e.OpenKey = openKey(b.Name, b.Input)
+	e.OpenNamed = namesPath(prompt, b.Input)
+	if m.Usage != nil {
+		e.OpenTok = m.Usage.Input + m.Usage.CacheRead + m.Usage.CacheCreate
+	}
+}
+
 // Prefetchable reports whether the opening read's target was known before
 // the turn: named in the prompt, or a key at least minRepeat episodes of
 // the same label share.
@@ -223,12 +235,8 @@ func ReadFile(path string) ([]Episode, error) {
 			_ = json.Unmarshal(m.Content, &bs)
 			for _, b := range bs {
 				if b.Type == "tool_use" {
-					if cur.Tools == 0 && IsRead(b.Name, b.Input) {
-						cur.OpenKey = openKey(b.Name, b.Input)
-						cur.OpenNamed = namesPath(prompt, b.Input)
-						if m.Usage != nil {
-							cur.OpenTok = m.Usage.Input + m.Usage.CacheRead + m.Usage.CacheCreate
-						}
+					if cur.Tools == 0 {
+						cur.noteOpening(b, prompt, m)
 					}
 					cur.Tools++
 					cur.Behaviour = append(cur.Behaviour, Behave(b.Name, b.Input)...)
