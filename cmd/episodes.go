@@ -59,10 +59,19 @@ func (c *EpisodesCmd) Run() error {
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "episodes: %s: %v\n", filepath.Base(p), err)
 			}
+			// The project is the folder under projects/, also for a file
+			// nested in a session's own folder.
+			if rel, err := filepath.Rel(root, p); err == nil {
+				proj, _, _ := strings.Cut(rel, string(filepath.Separator))
+				for i := range eps {
+					eps[i].Project = proj
+				}
+			}
 			all = append(all, eps...)
 			return nil
 		})
 	}
+	all = dropCopies(all)
 	var total int64
 	for _, e := range all {
 		total += e.Tokens
@@ -118,6 +127,28 @@ func (c *EpisodesCmd) Run() error {
 	}
 	printEpisodeRows(rows)
 	return nil
+}
+
+// dropCopies keeps one of each episode. The same turns can sit in more than
+// one file: a session's remote-control folder repeats the session, and a
+// forked session repeats its parent under a new session id. Both keep the
+// prompt's ID. Start time won't do as a key, since two sessions can be
+// prompted in the same millisecond. The copy with the most tokens wins,
+// because a copy can stop partway through an episode.
+func dropCopies(eps []episode.Episode) []episode.Episode {
+	at := map[string]int{}
+	var out []episode.Episode
+	for _, e := range eps {
+		i, ok := at[e.ID]
+		switch {
+		case e.ID == "" || !ok:
+			at[e.ID] = len(out)
+			out = append(out, e)
+		case e.Tokens > out[i].Tokens:
+			out[i] = e
+		}
+	}
+	return out
 }
 
 type episodeRow struct {

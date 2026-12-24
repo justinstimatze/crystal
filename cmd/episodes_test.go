@@ -1,0 +1,99 @@
+package cmd
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// epLines is one /save episode in transcript form: a prompt with the given
+// uuid and time, then calls of 1M input tokens each.
+func epLines(session, uuid, at string, calls int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, `{"type":"user","uuid":%q,"sessionId":%q,"timestamp":%q,"message":{"content":"/save the plan"}}`+"\n", uuid, session, at)
+	for i := range calls {
+		fmt.Fprintf(&b, `{"type":"assistant","sessionId":%q,"timestamp":%q,"message":{"id":"%s-m%d","content":[],"usage":{"input_tokens":1000000,"output_tokens":1}}}`+"\n", session, at, uuid, i)
+	}
+	return b.String()
+}
+
+// rankingRow runs the ranking over files, given by path under projects/, and
+// returns the fields of the /save row.
+func rankingRow(t *testing.T, files map[string]string) []string {
+	t.Helper()
+	home := t.TempDir()
+	for name, body := range files {
+		p := filepath.Join(home, ".claude", "projects", filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = w
+	runErr := (&EpisodesCmd{Home: []string{home}, Days: 1, Repeat: 3, Top: 20, MinN: 1}).Run()
+	os.Stdout = old
+	_ = w.Close()
+	out, err := io.ReadAll(r)
+	if err != nil || runErr != nil {
+		t.Fatal(err, runErr)
+	}
+	for _, l := range strings.Split(string(out), "\n") {
+		if strings.HasPrefix(l, "/save ") {
+			return strings.Fields(l)
+		}
+	}
+	t.Fatalf("no /save row in:\n%s", out)
+	return nil
+}
+
+// The ranking counts an episode once however many files repeat it, and never
+// folds two different episodes together.
+func TestEpisodesRankingCountsCopiesOnce(t *testing.T) {
+	const t1, t2, t3 = "2026-01-01T00:00:00.123Z", "2026-01-01T01:00:00.456Z", "2026-01-01T02:00:00.789Z"
+	parent := epLines("s", "u1", t1, 2) + epLines("s", "u2", t2, 2)
+	cases := []struct {
+		name         string
+		files        map[string]string
+		n, proj, tok string // tok is the median episode in millions
+	}{
+		{"remote-control copy", map[string]string{
+			"p/s.jsonl":                  parent,
+			"p/s/remote-control/s.jsonl": parent,
+		}, "2", "1", "2.0"},
+		{"copy that stops partway", map[string]string{
+			"p/s.jsonl":                  parent,
+			"p/s/remote-control/s.jsonl": epLines("s", "u1", t1, 2) + epLines("s", "u2", t2, 1),
+		}, "2", "1", "2.0"},
+		{"fork under a new session id", map[string]string{
+			"p/s.jsonl": parent,
+			"p/f.jsonl": strings.ReplaceAll(parent, `"sessionId":"s"`, `"sessionId":"f"`) + epLines("f", "u3", t3, 2),
+		}, "3", "1", "2.0"},
+		{"two sessions prompted in the same millisecond", map[string]string{
+			"p/s.jsonl": epLines("s", "u1", t1, 2),
+			"q/r.jsonl": epLines("r", "u9", t1, 2),
+		}, "2", "2", "2.0"},
+		{"transcripts without prompt ids", map[string]string{
+			"p/s.jsonl": epLines("s", "", t1, 2),
+			"q/r.jsonl": epLines("r", "", t2, 2),
+		}, "2", "2", "2.0"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			// label, share, n, proj, tok(M)
+			row := rankingRow(t, c.files)
+			if row[2] != c.n || row[3] != c.proj || row[4] != c.tok {
+				t.Errorf("n %s, projects %s, median tok(M) %s; want %s, %s, %s", row[2], row[3], row[4], c.n, c.proj, c.tok)
+			}
+		})
+	}
+}

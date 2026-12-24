@@ -28,6 +28,10 @@ import (
 
 // Episode is one human-started unit of work and its measured axes.
 type Episode struct {
+	// ID is the transcript's own id for the prompt that started the episode.
+	// A copied or forked session keeps it, so two episodes with one ID are
+	// the same episode read twice. Empty when the transcript has none.
+	ID      string `json:"id,omitempty"`
 	Project string `json:"project"`
 	Session string `json:"session"`
 	// SessionStart is the first timestamp in the transcript, so a change
@@ -114,6 +118,7 @@ func Label(txt string) (label string, auto bool) {
 
 type entry struct {
 	Type        string          `json:"type"`
+	UUID        string          `json:"uuid"`
 	IsSidechain bool            `json:"isSidechain"`
 	IsMeta      bool            `json:"isMeta"`
 	SessionID   string          `json:"sessionId"`
@@ -221,7 +226,7 @@ func ReadFile(path string) ([]Episode, error) {
 				continue
 			}
 			flush(e.Timestamp)
-			cur = &Episode{Project: project, Session: e.SessionID, Label: label,
+			cur = &Episode{ID: e.UUID, Project: project, Session: e.SessionID, Label: label,
 				Start: e.Timestamp, End: e.Timestamp, HumanTurns: 1}
 			prompt = txt
 		case "assistant":
