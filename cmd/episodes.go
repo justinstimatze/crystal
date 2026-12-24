@@ -121,7 +121,9 @@ func (c *EpisodesCmd) Run() error {
 			rows = append(rows, summarizeEpisodes(l, g, total, c.Repeat))
 		}
 	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i].Share > rows[j].Share })
+	sort.Slice(rows, func(i, j int) bool {
+		return rows[i].Share > rows[j].Share || (rows[i].Share == rows[j].Share && rows[i].Label < rows[j].Label)
+	})
 	if len(rows) > c.Top {
 		rows = rows[:c.Top]
 	}

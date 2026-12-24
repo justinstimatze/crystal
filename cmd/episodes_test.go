@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -20,9 +21,9 @@ func epLines(session, uuid, at string, calls int) string {
 	return b.String()
 }
 
-// rankingRow runs the ranking over files, given by path under projects/, and
-// returns the fields of the /save row.
-func rankingRow(t *testing.T, files map[string]string) []string {
+// ranking runs the ranking over files, given by path under projects/, and
+// returns what it printed.
+func ranking(t *testing.T, files map[string]string) string {
 	t.Helper()
 	home := t.TempDir()
 	for name, body := range files {
@@ -47,7 +48,14 @@ func rankingRow(t *testing.T, files map[string]string) []string {
 	if err != nil || runErr != nil {
 		t.Fatal(err, runErr)
 	}
-	for _, l := range strings.Split(string(out), "\n") {
+	return string(out)
+}
+
+// rankingRow returns the fields of the /save row of the ranking over files.
+func rankingRow(t *testing.T, files map[string]string) []string {
+	t.Helper()
+	out := ranking(t, files)
+	for _, l := range strings.Split(out, "\n") {
 		if strings.HasPrefix(l, "/save ") {
 			return strings.Fields(l)
 		}
@@ -95,5 +103,25 @@ func TestEpisodesRankingCountsCopiesOnce(t *testing.T) {
 				t.Errorf("n %s, projects %s, median tok(M) %s; want %s, %s, %s", row[2], row[3], row[4], c.n, c.proj, c.tok)
 			}
 		})
+	}
+}
+
+// Labels with the same share print in the same order every run.
+func TestEpisodesRankingOrdersTiedRows(t *testing.T) {
+	var body strings.Builder
+	var want []string
+	for i := range 8 {
+		label := fmt.Sprintf("/w%d", i)
+		want = append(want, label)
+		body.WriteString(strings.Replace(epLines("s", fmt.Sprintf("u%d", i), "2026-01-01T00:00:00Z", 1), "/save", label, 1))
+	}
+	var got []string
+	for _, l := range strings.Split(ranking(t, map[string]string{"p/s.jsonl": body.String()}), "\n") {
+		if strings.HasPrefix(l, "/w") {
+			got = append(got, strings.Fields(l)[0])
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("tied rows printed as %v, want %v", got, want)
 	}
 }
