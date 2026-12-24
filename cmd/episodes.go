@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -59,10 +60,19 @@ func (c *EpisodesCmd) Run() error {
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "episodes: %s: %v\n", filepath.Base(p), err)
 			}
+			// The project is the folder under projects/, also for a file
+			// nested in a session's own folder.
+			if rel, err := filepath.Rel(root, p); err == nil {
+				proj, _, _ := strings.Cut(rel, string(filepath.Separator))
+				for i := range eps {
+					eps[i].Project = proj
+				}
+			}
 			all = append(all, eps...)
 			return nil
 		})
 	}
+	all = dropCopies(all)
 	var total int64
 	for _, e := range all {
 		total += e.Tokens
@@ -112,12 +122,50 @@ func (c *EpisodesCmd) Run() error {
 			rows = append(rows, summarizeEpisodes(l, g, total, c.Repeat))
 		}
 	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i].Share > rows[j].Share })
+	sort.Slice(rows, func(i, j int) bool {
+		return rows[i].Share > rows[j].Share || (rows[i].Share == rows[j].Share && rows[i].Label < rows[j].Label)
+	})
 	if len(rows) > c.Top {
 		rows = rows[:c.Top]
 	}
 	printEpisodeRows(rows)
 	return nil
+}
+
+// dropCopies keeps one of each episode. The same turns can sit in more than
+// one file: a session's remote-control folder repeats the session, and a
+// forked session repeats its parent under a new session id. Both keep the
+// prompt's ID. Start time won't do as a key, since two sessions can be
+// prompted in the same millisecond. The fullest copy wins, because a copy can
+// stop partway through an episode. Copies are not merged: if a fork and its
+// parent each carry the same episode on, the shorter side's own calls are lost.
+func dropCopies(eps []episode.Episode) []episode.Episode {
+	at := map[string]int{}
+	var out []episode.Episode
+	for _, e := range eps {
+		i, ok := at[e.ID]
+		switch {
+		case e.ID == "" || !ok:
+			at[e.ID] = len(out)
+			out = append(out, e)
+		case compareCopies(e, out[i]) > 0:
+			out[i] = e
+		}
+	}
+	return out
+}
+
+// compareCopies is positive when a is the copy to keep. The last two fields
+// only settle a full tie, so the choice never depends on file order.
+func compareCopies(a, b episode.Episode) int {
+	return cmp.Or(
+		cmp.Compare(a.Tokens, b.Tokens),
+		cmp.Compare(a.HumanTurns, b.HumanTurns),
+		a.End.Compare(b.End),
+		cmp.Compare(min(a.IdleAfter, 0), min(b.IdleAfter, 0)), // -1 when nothing followed
+		cmp.Compare(b.Project, a.Project),
+		cmp.Compare(b.Session, a.Session),
+	)
 }
 
 type episodeRow struct {
