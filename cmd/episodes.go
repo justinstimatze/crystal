@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -135,8 +136,9 @@ func (c *EpisodesCmd) Run() error {
 // one file: a session's remote-control folder repeats the session, and a
 // forked session repeats its parent under a new session id. Both keep the
 // prompt's ID. Start time won't do as a key, since two sessions can be
-// prompted in the same millisecond. The copy with the most tokens wins,
-// because a copy can stop partway through an episode.
+// prompted in the same millisecond. The fullest copy wins, because a copy can
+// stop partway through an episode. Copies are not merged: if a fork and its
+// parent each carry the same episode on, the shorter side's own calls are lost.
 func dropCopies(eps []episode.Episode) []episode.Episode {
 	at := map[string]int{}
 	var out []episode.Episode
@@ -146,11 +148,24 @@ func dropCopies(eps []episode.Episode) []episode.Episode {
 		case e.ID == "" || !ok:
 			at[e.ID] = len(out)
 			out = append(out, e)
-		case e.Tokens > out[i].Tokens:
+		case compareCopies(e, out[i]) > 0:
 			out[i] = e
 		}
 	}
 	return out
+}
+
+// compareCopies is positive when a is the copy to keep. The last two fields
+// only settle a full tie, so the choice never depends on file order.
+func compareCopies(a, b episode.Episode) int {
+	return cmp.Or(
+		cmp.Compare(a.Tokens, b.Tokens),
+		cmp.Compare(a.HumanTurns, b.HumanTurns),
+		a.End.Compare(b.End),
+		cmp.Compare(min(a.IdleAfter, 0), min(b.IdleAfter, 0)), // -1 when nothing followed
+		cmp.Compare(b.Project, a.Project),
+		cmp.Compare(b.Session, a.Session),
+	)
 }
 
 type episodeRow struct {

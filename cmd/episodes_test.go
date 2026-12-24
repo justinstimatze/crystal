@@ -125,3 +125,19 @@ func TestEpisodesRankingOrdersTiedRows(t *testing.T) {
 		t.Errorf("tied rows printed as %v, want %v", got, want)
 	}
 }
+
+// Which copy is kept does not depend on the order files are read in: with
+// equal tokens, the copy that shows what came next wins.
+func TestEpisodesTiedCopiesIgnoreFileOrder(t *testing.T) {
+	const t1, t2 = "2026-01-01T00:00:00Z", "2026-01-01T00:30:00Z"
+	stops := epLines("s", "u1", t1, 2)
+	goesOn := stops + strings.Replace(epLines("s", "u2", t2, 1), "/save", "/other", 1)
+	for _, files := range []map[string]string{
+		{"p/a.jsonl": stops, "p/b.jsonl": goesOn},
+		{"p/a.jsonl": goesOn, "p/b.jsonl": stops},
+	} {
+		if row := rankingRow(t, files); row[2] != "1" || row[8] != "30.0" {
+			t.Errorf("n %s, idle(m) %s; want 1, 30.0", row[2], row[8])
+		}
+	}
+}
